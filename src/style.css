@@ -73,7 +73,7 @@ summary.warn{color:var(--mag);font-weight:600}
 .meta small.err{color:var(--mag)} .meta small.ok{color:var(--ok)} .meta small.run{color:var(--cyan-d)}
 .copies{font:700 22px/1 var(--display);color:var(--ink);text-align:right;min-width:42px}
 .copies small{font:400 11px var(--text);color:var(--muted);display:block}
-.runbar{margin-top:14px}
+.runbar{margin-top:14px;display:flex;flex-direction:column;gap:8px}
 .status{margin-top:12px;padding:12px 14px;background:var(--cyan-t);border-left:4px solid var(--cyan)}
 .status .bar{height:5px;background:#c7e4f4;margin-top:8px}
 .status .bar i{display:block;height:100%;background:var(--cyan);transition:width .2s}

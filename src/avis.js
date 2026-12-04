@@ -329,6 +329,18 @@ function fixSymbolBullets(host) {
 }
 
 /** Les styles d'un modèle sont identiques pour tous les avis : on ne les garde qu'une fois (styleHost). */
+/** Fichier Word complet (comme la macro du V5) : signets remplis, logos en place, zones de texte intactes. */
+export async function filledDocx(preparedBytes, row) {
+  const zip = await JSZip.loadAsync(preparedBytes);
+  const values = valuesFor(row);
+  for (const part of Object.keys(zip.files).filter((n) => /^word\/(document|header\d*|footer\d*)\.xml$/.test(n))) {
+    const doc = xml(await zip.file(part).async('string'));
+    fillBookmarks(doc, values);
+    zip.file(part, ser.serializeToString(doc));
+  }
+  return zip.generateAsync({ type: 'uint8array' });
+}
+
 export async function renderAvis(preparedBytes, row, container, styleHost) {
   const { bytes, boxes } = await fillTemplate(preparedBytes, row);
   const wrap = document.createElement('div');

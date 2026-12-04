@@ -1,6 +1,7 @@
 import { listProfiles, saveProfile, deleteProfile } from './db.js';
 import { FIELDS, INTERVENTIONS, PASSAGES, DEFAULT_HORAIRES, norm, readWorkbook, readSheet, resolveColumns, buildRows } from './excel.js';
-import { prepareTemplate, renderAvis, pickTemplate } from './avis.js';
+import JSZip from 'jszip';
+import { prepareTemplate, renderAvis, pickTemplate, filledDocx } from './avis.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -229,6 +230,7 @@ function updateSummary() {
   const c = counts();
   $('#summary').textContent = `${S.rows.length} ligne${S.rows.length > 1 ? 's' : ''} dans le fichier${c.noTpl ? `, dont ${c.noTpl} sans modèle Word` : ''}.`;
   $('#print').disabled = S.busy || c.pages === 0;
+  $('#dl').disabled = S.busy || c.pages === 0;
   $('#print').textContent = c.pages ? `Imprimer ${c.pages} avis` : 'Aucun avis sélectionné';
 }
 
@@ -316,6 +318,44 @@ $('#print').onclick = async () => {
   showStatus(`${made} avis envoyé${made > 1 ? 's' : ''} à l'impression${fail ? `, ${fail} ligne(s) en échec (voir la liste)` : ''}.`);
   S.busy = false;
   drawList();
+};
+
+/* ================= Archive (.zip de fichiers Word) ================= */
+const safe = (t) => String(t).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
+const two = (n) => String(n).padStart(2, '0');
+
+$('#dl').onclick = async () => {
+  const { rows, pages } = counts();
+  if (!rows.length) return;
+  S.busy = true; updateSummary();
+  const d = new Date();
+  const stamp = `${two(d.getDate())}-${two(d.getMonth() + 1)}-${d.getFullYear()} ${two(d.getHours())}-${two(d.getMinutes())}-${two(d.getSeconds())}`;
+  const folder = `Avis de passage ${stamp}`;
+  const zip = new JSZip();
+  let n = 0, fail = 0;
+  for (let k = 0; k < rows.length; k++) {
+    const r = rows[k];
+    showStatus(`Création des fichiers ${k + 1} sur ${rows.length} : <b>${esc(r.adresse)}</b><div class="bar"><i style="width:${(k / rows.length) * 100}%"></i></div>`);
+    try {
+      const bytes = await filledDocx(await templateBytes(S.profile, tplFor(r)), r);
+      for (let c = 1; c <= r.nb; c++) {
+        n++;
+        zip.file(`${folder}/${n}_Avis de passage ${safe(r.code)} - ${safe(r.adresse1)} - ${safe(r.adresse)} ${c}.docx`, bytes, { compression: 'STORE' });
+      }
+    } catch (err) { fail++; r.state = 'error'; r.msg = 'Échec : ' + err.message; }
+    if (k % 10 === 9) await tick();
+  }
+  if (!n) { showStatus('Aucun fichier n\'a pu être créé.'); S.busy = false; drawList(); return; }
+  showStatus('Compression de l\'archive…');
+  await tick();
+  const blob = await zip.generateAsync({ type: 'blob', compression: 'STORE' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${folder}.zip`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  showStatus(`Archive téléchargée : ${n} avis de passage (${(blob.size / 1048576).toFixed(1)} Mo)${fail ? `, ${fail} ligne(s) en échec` : ''}.`);
+  S.busy = false; drawList();
 };
 
 loadProfiles();
