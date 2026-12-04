@@ -7,7 +7,6 @@ Choisis un dossier : les fichiers Word (.docx) sont envoyés à l'impression dan
     npm install
     npm run dev
 
-## Déployer sur Cloudflare Pages
-    npx wrangler login
-    npm run deploy
-(ou connecter le dépôt GitHub dans Cloudflare Pages : build `npm run build`, dossier `dist`)
+## Déploiement
+GitHub Pages, automatique à chaque push sur `main` (workflow `.github/workflows/pages.yml`).
+Adresse : https://vdegbe.github.io/print-queue/
