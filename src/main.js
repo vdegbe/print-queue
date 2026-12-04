@@ -285,7 +285,7 @@ function afterPrint() {
   });
 }
 
-$('#print').onclick = async () => {
+async function runPrint(pdfName) {
   const { rows, pages } = counts();
   if (!rows.length) return;
   S.busy = true; updateSummary();
@@ -312,19 +312,25 @@ $('#print').onclick = async () => {
   if (!made) { showStatus('Aucun avis n\'a pu être préparé.'); S.busy = false; drawList(); return; }
   showStatus(`Ouverture de la fenêtre d'impression : ${made} page${made > 1 ? 's' : ''}…`);
   await tick();
+  const oldTitle = document.title;
+  if (pdfName) document.title = pdfName;
   await afterPrint();
+  document.title = oldTitle;
   rows.forEach((r) => { if (r.state === 'ready') r.state = 'done'; });
   root.innerHTML = '';
-  showStatus(`${made} avis envoyé${made > 1 ? 's' : ''} à l'impression${fail ? `, ${fail} ligne(s) en échec (voir la liste)` : ''}.`);
+  showStatus(pdfName
+    ? `${made} avis prêt${made > 1 ? 's' : ''} pour le PDF${fail ? `, ${fail} ligne(s) en échec (voir la liste)` : ''}.`
+    : `${made} avis envoyé${made > 1 ? 's' : ''} à l'impression${fail ? `, ${fail} ligne(s) en échec (voir la liste)` : ''}.`);
   S.busy = false;
   drawList();
-};
+}
+$('#print').onclick = () => runPrint();
 
 /* ================= Archive (.zip de fichiers Word) ================= */
 const safe = (t) => String(t).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
 const two = (n) => String(n).padStart(2, '0');
 
-$('#dl').onclick = async () => {
+async function downloadWord() {
   const { rows, pages } = counts();
   if (!rows.length) return;
   S.busy = true; updateSummary();
@@ -356,6 +362,21 @@ $('#dl').onclick = async () => {
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   showStatus(`Archive téléchargée : ${n} avis de passage (${(blob.size / 1048576).toFixed(1)} Mo)${fail ? `, ${fail} ligne(s) en échec` : ''}.`);
   S.busy = false; drawList();
+}
+
+/* Choix du format au téléchargement */
+const stampNow = () => {
+  const d = new Date();
+  return `${two(d.getDate())}-${two(d.getMonth() + 1)}-${d.getFullYear()} ${two(d.getHours())}-${two(d.getMinutes())}-${two(d.getSeconds())}`;
 };
+$('#dl').onclick = () => {
+  const { rows, pages } = counts();
+  if (!rows.length) return;
+  $('#fmt-info').textContent = `${pages} avis de passage (${rows.length} logement${rows.length > 1 ? 's' : ''})`;
+  $('#fmt').showModal();
+};
+$('#fmt-cancel').onclick = () => $('#fmt').close();
+$('#fmt-word').onclick = () => { $('#fmt').close(); downloadWord(); };
+$('#fmt-pdf').onclick = () => { $('#fmt').close(); runPrint(`Avis de passage ${stampNow()}`); };
 
 loadProfiles();

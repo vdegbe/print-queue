@@ -84,6 +84,17 @@ summary.warn{color:var(--mag);font-weight:600}
 .preview-body .doc{margin:0 auto}
 .doc section.docx{background:#fff;margin:0 auto 14px;box-shadow:0 1px 8px #0e1a2b33}
 
+/* Choix du format */
+#fmt{max-width:460px}
+.fmt{padding:22px 24px;display:flex;flex-direction:column;gap:12px}
+.fmt h2{margin:0;font:700 30px/1 var(--display)}
+.fmt p{margin:0}
+.choice{display:flex;flex-direction:column;gap:4px;text-align:left;padding:14px 16px;background:var(--bg);border:1.5px solid var(--ink);cursor:pointer;font:inherit;color:inherit}
+.choice b{font-size:18px}
+.choice span{font-size:14px;color:var(--muted,#4a5a70)}
+.choice:hover,.choice:focus-visible{background:var(--ink);color:#fff}
+.choice:hover span,.choice:focus-visible span{color:#d8e4f2}
+
 /* Fenêtre bailleur */
 dialog{border:1.5px solid var(--ink);padding:0;max-width:760px;width:calc(100% - 24px);max-height:92vh;background:var(--sheet)}
 dialog::backdrop{background:#0e1a2b88}

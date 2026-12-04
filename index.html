@@ -54,7 +54,7 @@
           <div id="list" class="list"></div>
           <div class="runbar">
             <button id="print" class="btn solid big" type="button">Imprimer</button>
-            <button id="dl" class="btn big" type="button">Télécharger les avis (.zip)</button>
+            <button id="dl" class="btn big" type="button">Télécharger les avis</button>
           </div>
           <div id="status" class="status" role="status" hidden></div>
         </section>
@@ -66,6 +66,22 @@
       </aside>
     </div>
   </div>
+
+  <dialog id="fmt">
+    <div class="fmt">
+      <h2>Télécharger en…</h2>
+      <p class="muted" id="fmt-info"></p>
+      <button id="fmt-word" class="choice" type="button">
+        <b>Word (.docx)</b>
+        <span>Une archive .zip avec un fichier par avis, modifiable dans Word.</span>
+      </button>
+      <button id="fmt-pdf" class="choice" type="button">
+        <b>PDF</b>
+        <span>Un seul fichier avec tous les avis. Dans la fenêtre qui s'ouvre, choisis « Enregistrer au format PDF » comme imprimante.</span>
+      </button>
+      <button id="fmt-cancel" class="btn" type="button">Annuler</button>
+    </div>
+  </dialog>
 
   <dialog id="dlg">
     <form method="dialog" id="pf">
