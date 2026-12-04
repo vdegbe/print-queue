@@ -74,6 +74,8 @@ function runStyle(rPr) {
   if (fam) st.push(`font-family:'${fam}',Arial,sans-serif`);
   return st.join(';');
 }
+/** Propriétés de la marque de paragraphe reprises sur un caractère invisible (sans cadre ni ombrage). */
+const markProp = (c) => !['bdr', 'shd', 'highlight'].includes(c.localName);
 const q = (el, ln) => [...el.children].find((x) => x.localName === ln);
 
 function extractTextBoxes(doc) {
@@ -113,7 +115,7 @@ function extractTextBoxes(doc) {
     const mark = q(para, 'pPr') && q(q(para, 'pPr'), 'rPr');
     const oldRPr = q(run, 'rPr');
     if (oldRPr) run.removeChild(oldRPr);
-    if (mark) { const rPr = doc.createElementNS(W, 'w:rPr'); [...mark.children].forEach((c) => rPr.appendChild(c.cloneNode(true))); run.insertBefore(rPr, run.firstChild); }
+    if (mark) { const rPr = doc.createElementNS(W, 'w:rPr'); [...mark.children].filter(markProp).forEach((c) => rPr.appendChild(c.cloneNode(true))); run.insertBefore(rPr, run.firstChild); }
     run.replaceChild(t, ac);
   }
   return boxes;
@@ -131,7 +133,7 @@ function keepEmptyParagraphHeight(doc) {
     const pPr = q(p, 'pPr');
     const mark = pPr && q(pPr, 'rPr');
     const run = doc.createElementNS(W, 'w:r');
-    if (mark) { const rPr = doc.createElementNS(W, 'w:rPr'); [...mark.children].forEach((c) => rPr.appendChild(c.cloneNode(true))); run.appendChild(rPr); }
+    if (mark) { const rPr = doc.createElementNS(W, 'w:rPr'); [...mark.children].filter(markProp).forEach((c) => rPr.appendChild(c.cloneNode(true))); run.appendChild(rPr); }
     const t = doc.createElementNS(W, 'w:t');
     t.textContent = '\u200b';
     run.appendChild(t);
@@ -312,6 +314,20 @@ export async function fillTemplate(preparedBytes, row) {
   return { bytes: await zip.generateAsync({ type: 'uint8array' }), boxes };
 }
 
+/** Les puces des modèles utilisent la police Wingdings/Symbol, absente des navigateurs : on les remplace par des symboles Unicode. */
+const BULLETS = { f0d8: '➢', f0a7: '▪', f0fc: '✓', f0b7: '•', f06c: '●', f06e: '■', f0a8: '◻', f076: '❖', f0e0: '➔' };
+function fixSymbolBullets(host) {
+  host.querySelectorAll('style').forEach((st) => {
+    const css = st.textContent;
+    if (!/[\uF000-\uF0FF]/.test(css)) return;
+    st.textContent = css.replace(/[^{}]*:before\s*\{[^}]*\}/g, (rule) => {
+      const m = /content:\s*"([\uF000-\uF0FF])/.exec(rule);
+      const ch = m && BULLETS[m[1].codePointAt(0).toString(16)];
+      return ch ? rule.replace(m[1], ch).replace(/font-family:[^;}]*;?/i, '') : rule;
+    });
+  });
+}
+
 /** Les styles d'un modèle sont identiques pour tous les avis : on ne les garde qu'une fois (styleHost). */
 export async function renderAvis(preparedBytes, row, container, styleHost) {
   const { bytes, boxes } = await fillTemplate(preparedBytes, row);
@@ -322,6 +338,12 @@ export async function renderAvis(preparedBytes, row, container, styleHost) {
   await renderAsync(bytes, wrap, styleHost || document.createElement('div'), {
     inWrapper: false, breakPages: true, renderHeaders: true, renderFooters: true,
     renderFootnotes: true, useBase64URL: true,
+  });
+  if (styleHost) fixSymbolBullets(styleHost);
+  // Logo de droite : Word le cale sur un taquet de tabulation à droite, que docx-preview ignore
+  wrap.querySelectorAll('header p').forEach((p) => {
+    const imgs = p.querySelectorAll('img');
+    if (imgs.length >= 2) { p.style.display = 'flow-root'; const last = imgs[imgs.length - 1]; (last.closest('div') || last).style.cssFloat = 'right'; }
   });
   // Interligne « simple » de Word = interligne naturel de la police (docx-preview le fige à 1)
   wrap.querySelectorAll('p').forEach((p) => { if (p.style.lineHeight === '1') p.style.lineHeight = 'normal'; });
