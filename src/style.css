@@ -1,0 +1,93 @@
+:root{
+  --bg:#f4f5f7; --panel:#fff; --ink:#1c2230; --muted:#6b7385; --line:#e2e5ec;
+  --accent:#2563eb; --accent-ink:#fff; --ok:#15803d; --warn:#b45309; --bad:#b91c1c;
+  --word:#2b579a; --excel:#217346; --ppt:#c43e1c;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink)}
+#app{max-width:1500px;margin:0 auto;padding:18px;height:100%;display:flex;flex-direction:column;gap:14px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+h1{margin:0;font-size:22px}
+.sub{margin:4px 0 0;color:var(--muted);font-size:14px}
+.btn{font:inherit;border:1px solid var(--line);background:#fff;border-radius:10px;padding:9px 14px;cursor:pointer}
+.btn:hover{border-color:#c5cad6}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.btn.primary:hover{filter:brightness(1.07)}
+.btn.big{width:100%;padding:12px;font-size:16px;font-weight:600}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn.small{padding:4px 9px;font-size:13px}
+.layout{flex:1;min-height:0;display:grid;grid-template-columns:minmax(360px,520px) 1fr;gap:14px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.toolbar{display:flex;gap:14px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap;font-size:14px}
+.toolbar select{font:inherit;margin-left:6px;padding:4px 6px;border-radius:6px;border:1px solid var(--line)}
+.toolbar .check{display:flex;gap:6px;align-items:center}
+.muted{color:var(--muted)}
+.empty{flex:1;display:grid;place-content:center;text-align:center;padding:30px;border:2px dashed transparent}
+.empty.over,.list-panel.over{outline:2px dashed var(--accent);outline-offset:-8px}
+.files{list-style:none;margin:0;padding:6px;overflow:auto;flex:1}
+.file{display:grid;grid-template-columns:26px 30px 1fr auto;gap:8px;align-items:center;padding:7px 8px;border-radius:9px;border:1px solid transparent;cursor:pointer}
+.file:hover{background:#f6f8fc}
+.file.active{background:#eef4ff;border-color:#c7dafc}
+.file.off{opacity:.55}
+.file.bad{opacity:.55}
+.file.dragging{opacity:.4}
+.file.dropline{box-shadow:0 -2px 0 var(--accent)}
+.num{color:var(--muted);font-variant-numeric:tabular-nums;text-align:right;font-size:13px}
+.badge{font-size:11px;font-weight:700;color:#fff;border-radius:5px;padding:2px 0;text-align:center}
+.badge.word{background:var(--word)} .badge.excel{background:var(--excel)} .badge.ppt{background:var(--ppt)} .badge.none{background:#9aa1b2}
+.fname{min-width:0}
+.fname b{display:block;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fname small{color:var(--muted);font-size:12px}
+.fname small.err{color:var(--bad)}
+.fname small.ok{color:var(--ok)}
+.fname small.cur{color:var(--accent)}
+.fbtns{display:flex;gap:2px;align-items:center}
+.fbtns button{border:0;background:transparent;cursor:pointer;padding:3px 6px;border-radius:6px;font-size:14px;color:var(--muted)}
+.fbtns button:hover{background:#e8ecf4;color:var(--ink)}
+.handle{cursor:grab}
+.printbar{border-top:1px solid var(--line);padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.modes{display:flex;flex-direction:column;gap:6px;font-size:14px}
+.modes small{color:var(--muted)}
+.status{font-size:14px;padding:10px 12px;border-radius:10px;background:#eef4ff;border:1px solid #c7dafc}
+.status .row{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.bar{height:6px;border-radius:4px;background:#dbe5fb;margin-top:8px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent);width:0;transition:width .2s}
+.preview-head{padding:10px 14px;border-bottom:1px solid var(--line);font-weight:600;font-size:14px}
+.preview{flex:1;overflow:auto;padding:16px;background:#e9ecf2}
+.preview .doc{transform-origin:top left}
+
+/* ====== Rendu des documents (écran + impression) ====== */
+.doc-word section.docx{background:#fff;margin:0 auto 14px;box-shadow:0 1px 6px #0002}
+.doc-excel{background:#fff;padding:14px;font-size:12px}
+.doc-excel h3{margin:6px 0;font:600 14px system-ui}
+.doc-excel table{border-collapse:collapse;font-size:11px}
+.doc-excel td,.doc-excel th{border:1px solid #cfd3db;padding:2px 6px;white-space:pre-wrap;vertical-align:top}
+.xl-sheet{margin-bottom:18px}
+.ppt-host .pptx-preview-wrapper{background:transparent!important;height:auto!important;overflow:visible!important}
+.ppt-host .pptx-preview-slide-wrapper{margin:0 auto 12px!important;box-shadow:0 1px 6px #0002}
+
+/* ====== Impression ====== */
+#print-root{position:absolute;left:-100000px;top:0;width:1100px}
+@page{size:A4 portrait;margin:0}
+@page land{size:A4 landscape;margin:0}
+@page port{size:A4 portrait;margin:0}
+@media print{
+  html,body{height:auto;background:#fff}
+  #app{display:none!important}
+  #print-root{position:static;left:auto;width:auto}
+  #print-root .doc{break-before:page;margin:0;padding:0}
+  #print-root .doc:first-child{break-before:auto}
+  #print-root .doc-word{page:port}
+  #print-root .doc-word section.docx{margin:0!important;box-shadow:none!important;break-after:page;overflow:hidden}
+  #print-root .doc-word section.docx:last-child{break-after:auto}
+  #print-root .doc-excel{page:land;padding:10mm;font-size:12px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  #print-root .xl-sheet{break-after:page}
+  #print-root .xl-sheet:last-child{break-after:auto}
+  #print-root .doc-ppt{page:land;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  #print-root .ppt-host .pptx-preview-slide-wrapper{margin:0!important;box-shadow:none!important;break-after:page;transform-origin:top left}
+  #print-root .ppt-host .pptx-preview-slide-wrapper:last-child{break-after:auto}
+}
+@media (max-width:900px){.layout{grid-template-columns:1fr}}

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>File d'impression — Word</title>
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <div id="app">
+    <header class="top">
+      <div>
+        <h1>File d'impression</h1>
+        <p class="sub">Choisis un dossier : les fichiers Word (.docx) sont imprimés dans l'ordre du dossier.</p>
+      </div>
+      <div class="actions">
+        <button id="pick" class="btn primary">📁 Choisir un dossier</button>
+        <input id="picker" type="file" webkitdirectory multiple hidden />
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="panel list-panel">
+        <div class="toolbar">
+          <label>Ordre
+            <select id="sort">
+              <option value="folder">Ordre du dossier</option>
+              <option value="name">Nom (1, 2, 10…)</option>
+              <option value="date">Date de modification</option>
+            </select>
+          </label>
+          <label class="check"><input type="checkbox" id="sub" /> Sous-dossiers</label>
+          <span id="count" class="muted"></span>
+        </div>
+        <div id="drop" class="empty">
+          <p>Aucun dossier chargé.</p>
+          <p class="muted">Clique sur « Choisir un dossier » ou glisse-le ici.</p>
+        </div>
+        <ol id="files" class="files" hidden></ol>
+
+        <div class="printbar" id="printbar" hidden>
+          <div class="modes">
+            <label><input type="radio" name="mode" value="batch" checked /> Un seul lancement <small>(tout dans l'ordre, une fenêtre d'impression)</small></label>
+            <label><input type="radio" name="mode" value="step" /> Fichier par fichier <small>(une fenêtre par fichier)</small></label>
+          </div>
+          <button id="print" class="btn primary big">🖨️ Lancer l'impression</button>
+          <div id="status" class="status" hidden></div>
+        </div>
+      </section>
+
+      <section class="panel preview-panel">
+        <div class="preview-head"><span id="pv-title">Aperçu</span></div>
+        <div id="preview" class="preview"><p class="muted">Clique sur un fichier pour le voir.</p></div>
+      </section>
+    </main>
+  </div>
+
+  <div id="print-root" aria-hidden="true"></div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
