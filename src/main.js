@@ -1,179 +1,196 @@
-import { renderFile, kindOf, extOf, settle, fitSheets } from './render.js';
+import { renderFile, settle, isWord, extOf } from './render.js';
 
 const $ = (s) => document.querySelector(s);
-const els = {
-  pick: $('#pick'), picker: $('#picker'), sort: $('#sort'), sub: $('#sub'),
-  count: $('#count'), drop: $('#drop'), files: $('#files'), printbar: $('#printbar'),
-  print: $('#print'), status: $('#status'), preview: $('#preview'), pvTitle: $('#pv-title'),
-  printRoot: $('#print-root'), listPanel: document.querySelector('.list-panel'),
+const el = {
+  intake: $('#intake'), pick: $('#pick'), picker: $('#picker'), work: $('#work'), list: $('#list'),
+  sort: $('#sort'), sub: $('#sub'), add: $('#add'), clear: $('#clear'), print: $('#print'),
+  status: $('#status'), preview: $('#preview'), pvTitle: $('#pv-title'), root: $('#print-root'),
+  summary: $('#summary'), detail: $('#detail'),
 };
+
+const IGNORED = /^(~\$|\.|thumbs\.db$|desktop\.ini$)/i;
+const natural = (a, b) => a.localeCompare(b, 'fr', { numeric: true, sensitivity: 'base' });
 
 let uid = 0;
-/** @type {{id:number,file:File,path:string,kind:string|null,enabled:boolean,state:string,msg:string,raw:number}[]} */
-let items = [];
+/** groups: un groupe par dossier importé, dans l'ordre d'import. */
+let groups = []; // {id, name, entries:[{file,path}], items:[]}
 let activeId = null;
 let busy = false;
+let dragId = null;
 
-const IGNORED = /^(~\$|\.ds_store$|thumbs\.db$|desktop\.ini$|\.)/i;
-const LEGACY = { doc: 'Ancien format .doc : enregistre-le en .docx' };
-
-/* ---------- Chargement du dossier ---------- */
-els.pick.onclick = () => els.picker.click();
-els.picker.onchange = () => {
-  const list = [...els.picker.files].map((f) => ({ file: f, path: f.webkitRelativePath || f.name }));
-  load(list);
-  els.picker.value = '';
+/* ---------- Import ---------- */
+el.pick.onclick = el.add.onclick = () => el.picker.click();
+el.picker.onchange = () => {
+  const byFolder = new Map();
+  for (const f of el.picker.files) {
+    const path = f.webkitRelativePath || f.name;
+    const top = path.includes('/') ? path.split('/')[0] : 'Fichiers';
+    if (!byFolder.has(top)) byFolder.set(top, []);
+    byFolder.get(top).push({ file: f, path });
+  }
+  byFolder.forEach((entries, name) => addGroup(name, entries));
+  el.picker.value = '';
 };
 
-['dragenter', 'dragover'].forEach((ev) =>
-  els.listPanel.addEventListener(ev, (e) => { e.preventDefault(); els.listPanel.classList.add('over'); }));
-['dragleave', 'drop'].forEach((ev) =>
-  els.listPanel.addEventListener(ev, (e) => { e.preventDefault(); els.listPanel.classList.remove('over'); }));
-els.listPanel.addEventListener('drop', async (e) => {
-  if (dragId !== null) return; // réordonnancement interne
-  const entries = [...(e.dataTransfer.items || [])].map((i) => i.webkitGetAsEntry?.()).filter(Boolean);
-  if (!entries.length) return;
-  const out = [];
-  for (const en of entries) await walk(en, '', out);
-  load(out);
+const dropZone = document.body;
+['dragenter', 'dragover'].forEach((ev) => dropZone.addEventListener(ev, (e) => {
+  if (dragId !== null) return;
+  e.preventDefault(); el.intake.classList.add('over');
+}));
+['dragleave', 'drop'].forEach((ev) => dropZone.addEventListener(ev, (e) => { if (dragId === null) { e.preventDefault(); el.intake.classList.remove('over'); } }));
+dropZone.addEventListener('drop', async (e) => {
+  if (dragId !== null) return;
+  const ents = [...(e.dataTransfer.items || [])].map((i) => i.webkitGetAsEntry?.()).filter(Boolean);
+  for (const en of ents) {
+    const out = [];
+    await walk(en, '', out);
+    addGroup(en.isDirectory ? en.name : 'Fichiers', out, en.isDirectory);
+  }
 });
 
 async function walk(entry, prefix, out) {
   const path = prefix + entry.name;
-  if (entry.isFile) {
-    const file = await new Promise((res, rej) => entry.file(res, rej));
-    out.push({ file, path });
-  } else if (entry.isDirectory) {
+  if (entry.isFile) out.push({ file: await new Promise((res, rej) => entry.file(res, rej)), path });
+  else if (entry.isDirectory) {
     const reader = entry.createReader();
     let batch;
     do {
       batch = await new Promise((res, rej) => reader.readEntries(res, rej));
-      for (const child of batch) await walk(child, path + '/', out);
+      for (const c of batch) await walk(c, path + '/', out);
     } while (batch.length);
   }
 }
 
-let loaded = [];
-function load(list) {
-  loaded = list.filter(({ file }) => !IGNORED.test(file.name));
-  rebuild();
+function addGroup(name, entries, isFolder = true) {
+  const clean = entries.filter(({ file }) => !IGNORED.test(file.name));
+  if (!clean.length) return;
+  const existing = groups.find((g) => g.name === name);
+  if (existing) existing.entries.push(...clean);
+  else groups.push({ id: ++uid, name, entries: clean, items: [], isFolder });
+  buildItems();
 }
 
-function rebuild() {
-  const includeSub = els.sub.checked;
-  const base = loaded.filter(({ path }) => includeSub || path.split('/').length <= 2);
-  items = base.map(({ file, path }, i) => {
-    const kind = kindOf(file.name);
-    const ext = extOf(file.name);
-    return {
-      id: ++uid, file, path, kind, raw: i,
-      enabled: !!kind,
-      state: kind ? 'idle' : 'skip',
-      msg: kind ? '' : (LEGACY[ext] || 'Seuls les fichiers Word (.docx) sont gérés'),
-    };
-  });
-  applySort();
-  activeId = null;
-  els.preview.innerHTML = '<p class="muted">Clique sur un fichier pour le voir.</p>';
-  els.pvTitle.textContent = 'Aperçu';
+function buildItems() {
+  const includeSub = el.sub.checked;
+  for (const g of groups) {
+    const prev = new Map(g.items.map((i) => [i.path, i]));
+    const items = g.entries
+      .filter(({ path }) => includeSub || path.split('/').length <= 2 || !g.isFolder)
+      .map(({ file, path }) => prev.get(path) || {
+        id: ++uid, file, path, word: isWord(file.name), enabled: isWord(file.name), state: 'idle', msg: '',
+      });
+    g.items = items.map((it) => {
+      if (!it.word) it.msg = extOf(it.file.name) === 'doc' ? 'Ancien format .doc : enregistre-le en .docx' : 'Ignoré : seuls les fichiers Word (.docx) sont gérés';
+      return it;
+    });
+    sortGroup(g);
+  }
   render();
 }
 
-function applySort() {
-  const mode = els.sort.value;
-  if (mode === 'manual') return;
-  const cmp = {
-    folder: (a, b) => a.raw - b.raw,
-    name: (a, b) => a.path.localeCompare(b.path, 'fr', { numeric: true, sensitivity: 'base' }),
-    date: (a, b) => a.file.lastModified - b.file.lastModified,
-  }[mode];
-  items.sort(cmp);
+/* Ordre : celui de l'Explorateur (nom, numérotation naturelle) ou la date */
+function sortGroup(g) {
+  const mode = el.sort.value;
+  const cmp = mode === 'date'
+    ? (a, b) => a.file.lastModified - b.file.lastModified || natural(a.path, b.path)
+    : (a, b) => natural(a.path, b.path);
+  g.items.sort(cmp);
 }
-els.sort.onchange = () => { applySort(); render(); };
-els.sub.onchange = () => { if (loaded.length) rebuild(); };
+el.sort.onchange = () => { groups.forEach(sortGroup); render(); };
+el.sub.onchange = buildItems;
+el.clear.onclick = () => {
+  if (busy) return;
+  groups = []; activeId = null; setStatus('');
+  el.preview.innerHTML = '<p class="muted pad">Sélectionne un fichier pour le voir ici.</p>'; el.pvTitle.textContent = 'Aperçu';
+  render();
+};
 
 /* ---------- Liste ---------- */
-function fmtSize(n) {
-  if (n < 1024) return n + ' o';
-  if (n < 1048576) return (n / 1024).toFixed(0) + ' Ko';
-  return (n / 1048576).toFixed(1) + ' Mo';
-}
-const LABEL = { word: 'DOC', excel: 'XLS', ppt: 'PPT' };
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const fmtSize = (n) => (n < 1024 ? n + ' o' : n < 1048576 ? Math.round(n / 1024) + ' Ko' : (n / 1048576).toFixed(1) + ' Mo');
+const queue = () => groups.flatMap((g) => g.items).filter((i) => i.enabled && i.word);
 
 function render() {
-  const has = items.length > 0;
-  els.drop.hidden = has;
-  els.files.hidden = !has;
-  els.printbar.hidden = !has;
-  els.files.innerHTML = '';
+  const has = groups.length > 0;
+  el.intake.hidden = has;
+  el.work.hidden = !has;
+  el.list.innerHTML = '';
   let n = 0;
-  items.forEach((it) => {
-    const li = document.createElement('li');
-    li.className = 'file' + (it.id === activeId ? ' active' : '') + (!it.enabled ? ' off' : '');
-    li.draggable = !busy;
-    li.dataset.id = it.id;
-    const pos = it.enabled ? ++n : '';
-    const sub = it.path.includes('/') ? it.path.split('/').slice(1, -1).join('/') : '';
-    const stateMsg = it.state === 'error' ? `<small class="err">${esc(it.msg)}</small>`
-      : it.state === 'done' ? '<small class="ok">✓ imprimé</small>'
-      : it.state === 'current' ? '<small class="cur">en cours…</small>'
-      : it.msg ? `<small class="err">${esc(it.msg)}</small>`
-      : `<small>${fmtSize(it.file.size)}${sub ? ' · ' + esc(sub) : ''}</small>`;
-    li.innerHTML = `
-      <span class="num">${pos}</span>
-      <span class="badge ${it.kind || 'none'}">${it.kind ? LABEL[it.kind] : extOf(it.file.name).slice(0, 4).toUpperCase() || '?'}</span>
-      <div class="fname"><b title="${esc(it.path)}">${esc(it.file.name)}</b>${stateMsg}</div>
-      <div class="fbtns">
-        <input type="checkbox" ${it.enabled ? 'checked' : ''} ${it.kind ? '' : 'disabled'} title="Inclure dans l'impression" />
-        <button data-act="up" title="Monter">▲</button>
-        <button data-act="down" title="Descendre">▼</button>
-        <span class="handle" title="Glisser pour réordonner">⠿</span>
-      </div>`;
-    li.querySelector('input').onchange = (e) => { it.enabled = e.target.checked; render(); };
-    li.querySelector('[data-act=up]').onclick = (e) => { e.stopPropagation(); move(it.id, -1); };
-    li.querySelector('[data-act=down]').onclick = (e) => { e.stopPropagation(); move(it.id, 1); };
-    li.onclick = (e) => { if (e.target.tagName !== 'INPUT') showPreview(it); };
-    wireDrag(li, it);
-    els.files.appendChild(li);
-  });
-  const total = items.filter((i) => i.enabled).length;
-  els.count.textContent = has ? `${total} à imprimer / ${items.length}` : '';
-  els.print.disabled = busy || total === 0;
-}
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  groups.forEach((g, gi) => {
+    const head = document.createElement('div');
+    head.className = 'group-head';
+    const nb = g.items.filter((i) => i.enabled && i.word).length;
+    head.innerHTML = `<span class="gname" title="${esc(g.name)}">${esc(g.name)}</span><small>${nb} à imprimer</small>
+      <span class="acts"><button data-a="gup" title="Monter le dossier" aria-label="Monter le dossier">▲</button>
+      <button data-a="gdown" title="Descendre le dossier" aria-label="Descendre le dossier">▼</button>
+      <button data-a="gdel" title="Retirer le dossier" aria-label="Retirer le dossier">✕</button></span>`;
+    head.querySelector('[data-a=gup]').onclick = () => moveGroup(gi, -1);
+    head.querySelector('[data-a=gdown]').onclick = () => moveGroup(gi, 1);
+    head.querySelector('[data-a=gdel]').onclick = () => { if (!busy) { groups.splice(gi, 1); render(); } };
+    el.list.appendChild(head);
 
-function setManual() {
-  if (![...els.sort.options].some((o) => o.value === 'manual')) {
-    const o = new Option('Ordre manuel', 'manual');
-    els.sort.add(o);
-  }
-  els.sort.value = 'manual';
+    g.items.forEach((it) => {
+      const row = document.createElement('div');
+      row.className = 'row' + (it.id === activeId ? ' active' : '') + (!it.enabled ? ' off' : '');
+      row.draggable = !busy && it.word;
+      row.dataset.id = it.id;
+      const seq = it.enabled && it.word ? ++n : '–';
+      const sub = it.path.split('/').slice(1, -1).join(' / ');
+      const info = it.state === 'error' ? `<small class="err">${esc(it.msg)}</small>`
+        : it.state === 'done' ? '<small class="ok">Envoyé à l\'impression</small>'
+        : it.state === 'current' ? '<small class="run">En cours…</small>'
+        : it.msg ? `<small class="err">${esc(it.msg)}</small>`
+        : `<small>${fmtSize(it.file.size)}${sub ? ' · ' + esc(sub) : ''}</small>`;
+      row.innerHTML = `<span class="seq${it.state === 'current' ? ' cur' : ''}">${seq}</span>
+        <div class="meta"><b title="${esc(it.path)}">${esc(it.file.name)}</b>${info}</div>
+        <div class="acts">
+          <input type="checkbox" ${it.enabled ? 'checked' : ''} ${it.word ? '' : 'disabled'} aria-label="Inclure ${esc(it.file.name)}" />
+          <button data-a="up" title="Monter" aria-label="Monter">▲</button>
+          <button data-a="down" title="Descendre" aria-label="Descendre">▼</button>
+          <span class="handle" title="Glisser pour réordonner" aria-hidden="true">⠿</span>
+        </div>`;
+      row.querySelector('input').onchange = (e) => { it.enabled = e.target.checked; render(); };
+      row.querySelector('[data-a=up]').onclick = (e) => { e.stopPropagation(); move(g, it, -1); };
+      row.querySelector('[data-a=down]').onclick = (e) => { e.stopPropagation(); move(g, it, 1); };
+      row.onclick = (e) => { if (e.target.tagName !== 'INPUT' && e.target.tagName !== 'BUTTON') showPreview(it); };
+      wireDrag(row, g, it);
+      el.list.appendChild(row);
+    });
+  });
+  const total = queue().length;
+  const all = groups.reduce((s, g) => s + g.items.length, 0);
+  el.summary.textContent = `${total} fichier${total > 1 ? 's' : ''} à imprimer`;
+  el.detail.textContent = `${groups.length} dossier${groups.length > 1 ? 's' : ''}, ${all} fichier${all > 1 ? 's' : ''} lu${all > 1 ? 's' : ''}.`;
+  el.print.disabled = busy || total === 0;
+  el.print.textContent = total ? `Imprimer ${total} fichier${total > 1 ? 's' : ''}` : 'Imprimer';
 }
-function move(id, delta) {
-  const i = items.findIndex((x) => x.id === id);
-  const j = i + delta;
-  if (j < 0 || j >= items.length) return;
-  [items[i], items[j]] = [items[j], items[i]];
-  setManual();
+
+function move(g, it, d) {
+  const i = g.items.indexOf(it), j = i + d;
+  if (j < 0 || j >= g.items.length) return;
+  [g.items[i], g.items[j]] = [g.items[j], g.items[i]];
   render();
 }
-
-let dragId = null;
-function wireDrag(li, it) {
-  li.ondragstart = (e) => { dragId = it.id; li.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(it.id)); };
-  li.ondragend = () => { dragId = null; li.classList.remove('dragging'); document.querySelectorAll('.dropline').forEach((x) => x.classList.remove('dropline')); };
-  li.ondragover = (e) => { if (dragId === null) return; e.preventDefault(); e.stopPropagation(); li.classList.add('dropline'); };
-  li.ondragleave = () => li.classList.remove('dropline');
-  li.ondrop = (e) => {
+function moveGroup(i, d) {
+  const j = i + d;
+  if (busy || j < 0 || j >= groups.length) return;
+  [groups[i], groups[j]] = [groups[j], groups[i]];
+  render();
+}
+function wireDrag(row, g, it) {
+  row.ondragstart = (e) => { dragId = it.id; row.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', 'row'); };
+  row.ondragend = () => { dragId = null; row.classList.remove('dragging'); document.querySelectorAll('.dropline').forEach((x) => x.classList.remove('dropline')); };
+  row.ondragover = (e) => { if (dragId === null) return; e.preventDefault(); row.classList.add('dropline'); };
+  row.ondragleave = () => row.classList.remove('dropline');
+  row.ondrop = (e) => {
     if (dragId === null) return;
     e.preventDefault(); e.stopPropagation();
-    const from = items.findIndex((x) => x.id === dragId);
-    const [m] = items.splice(from, 1);
-    const to = items.findIndex((x) => x.id === it.id);
-    items.splice(to, 0, m);
-    dragId = null;
-    setManual();
-    render();
+    const from = g.items.findIndex((x) => x.id === dragId);
+    if (from >= 0) {
+      const [m] = g.items.splice(from, 1);
+      g.items.splice(g.items.indexOf(it), 0, m);
+    }
+    dragId = null; render();
   };
 }
 
@@ -181,32 +198,30 @@ function wireDrag(li, it) {
 let pvToken = 0;
 async function showPreview(it) {
   activeId = it.id;
-  document.querySelectorAll('.file').forEach((li) => li.classList.toggle('active', Number(li.dataset.id) === it.id));
-  els.pvTitle.textContent = it.file.name;
-  if (!it.kind) { els.preview.innerHTML = `<p class="muted">${esc(it.msg)}</p>`; return; }
+  document.querySelectorAll('.row').forEach((r) => r.classList.toggle('active', Number(r.dataset.id) === it.id));
+  el.pvTitle.textContent = it.file.name;
+  if (!it.word) { el.preview.innerHTML = `<p class="muted pad">${esc(it.msg)}</p>`; return; }
   const tok = ++pvToken;
-  els.preview.innerHTML = '<p class="muted">Chargement…</p>';
+  el.preview.innerHTML = '<p class="muted pad">Chargement…</p>';
   const box = document.createElement('div');
   try {
     const wrap = await renderFile(it.file, box);
     if (tok !== pvToken) return;
-    els.preview.innerHTML = '';
-    els.preview.appendChild(box);
+    el.preview.innerHTML = '';
+    el.preview.appendChild(box);
     await settle(box);
-    if (it.kind === 'excel') fitSheets(box);
-    const avail = els.preview.clientWidth - 32;
-    const w = wrap.scrollWidth;
+    const avail = el.preview.clientWidth - 32;
+    const w = Math.max(...[...wrap.querySelectorAll('section.docx')].map((s) => s.offsetWidth), 1);
     if (w > avail) wrap.style.zoom = (avail / w).toFixed(3);
   } catch (err) {
-    if (tok === pvToken) els.preview.innerHTML = `<p class="muted">Impossible d'afficher ce fichier : ${esc(err.message)}</p>`;
+    if (tok === pvToken) el.preview.innerHTML = `<p class="muted pad">Impossible d'afficher ce fichier : ${esc(err.message)}</p>`;
   }
 }
 
 /* ---------- Impression ---------- */
 const mode = () => document.querySelector('input[name=mode]:checked').value;
-els.print.onclick = () => (mode() === 'batch' ? printBatch() : startStep());
-
-function setStatus(html) { els.status.hidden = !html; els.status.innerHTML = html || ''; }
+el.print.onclick = () => (mode() === 'batch' ? printBatch() : startStep());
+function setStatus(html) { el.status.hidden = !html; el.status.innerHTML = html || ''; }
 function lock(v) { busy = v; render(); }
 
 function afterPrint() {
@@ -215,95 +230,64 @@ function afterPrint() {
     const fin = () => { if (!done) { done = true; window.removeEventListener('afterprint', fin); resolve(); } };
     window.addEventListener('afterprint', fin);
     window.print();
-    // Certains navigateurs ne déclenchent pas afterprint : filet de sécurité
     setTimeout(fin, 1500);
   });
 }
-
 async function renderInto(it) {
   const box = document.createElement('div');
-  els.printRoot.appendChild(box);
+  el.root.appendChild(box);
   await renderFile(it.file, box);
-  return box;
+  await settle(box);
 }
+const reset = () => groups.forEach((g) => g.items.forEach((i) => { if (i.word) { i.state = 'idle'; i.msg = ''; } }));
 
 async function printBatch() {
-  const queue = items.filter((i) => i.enabled && i.kind);
-  if (!queue.length) return;
-  lock(true);
-  els.printRoot.innerHTML = '';
-  items.forEach((i) => { if (i.kind) { i.state = 'idle'; i.msg = ''; } });
+  const q = queue();
+  if (!q.length) return;
+  lock(true); el.root.innerHTML = ''; reset();
   let ok = 0;
-  for (let k = 0; k < queue.length; k++) {
-    const it = queue[k];
+  for (let k = 0; k < q.length; k++) {
+    const it = q[k];
     it.state = 'current';
-    setStatus(`Préparation ${k + 1}/${queue.length} : <b>${esc(it.file.name)}</b><div class="bar"><i style="width:${(k / queue.length) * 100}%"></i></div>`);
+    setStatus(`Préparation ${k + 1} sur ${q.length} : <b>${esc(it.file.name)}</b><div class="bar"><i style="width:${(k / q.length) * 100}%"></i></div>`);
     render();
-    try {
-      const box = await renderInto(it);
-      await settle(box);
-      if (it.kind === 'excel') fitSheets(box);
-      it.state = 'ready';
-      ok++;
-    } catch (err) {
-      it.state = 'error';
-      it.msg = 'Échec : ' + err.message;
-    }
+    try { await renderInto(it); it.state = 'ready'; ok++; }
+    catch (err) { it.state = 'error'; it.msg = 'Lecture impossible : ' + err.message; }
   }
   render();
-  if (!ok) { setStatus('Aucun fichier n\'a pu être préparé.'); els.printRoot.innerHTML = ''; lock(false); return; }
-  setStatus(`Ouverture de la fenêtre d'impression pour ${ok} fichier(s)…`);
+  if (!ok) { setStatus('Aucun fichier n\'a pu être préparé. Vérifie les messages dans la liste.'); el.root.innerHTML = ''; lock(false); return; }
+  setStatus(`Ouverture de la fenêtre d'impression pour ${ok} fichier${ok > 1 ? 's' : ''}…`);
   await afterPrint();
-  queue.forEach((it) => { if (it.state === 'ready') it.state = 'done'; });
-  els.printRoot.innerHTML = '';
-  const failed = queue.filter((i) => i.state === 'error').length;
-  setStatus(`Terminé : ${ok} fichier(s) envoyés à l'impression${failed ? `, ${failed} en échec (voir la liste)` : ''}.`);
+  q.forEach((it) => { if (it.state === 'ready') it.state = 'done'; });
+  el.root.innerHTML = '';
+  const failed = q.filter((i) => i.state === 'error').length;
+  setStatus(`${ok} fichier${ok > 1 ? 's' : ''} envoyé${ok > 1 ? 's' : ''} à l'impression${failed ? `, ${failed} en échec (voir la liste)` : ''}.`);
   lock(false);
 }
 
-/* Fichier par fichier */
-let step = { queue: [], idx: 0 };
+let step = { q: [], idx: 0 };
 function startStep() {
-  items.forEach((i) => { if (i.kind) { i.state = 'idle'; i.msg = ''; } });
-  step = { queue: items.filter((i) => i.enabled && i.kind), idx: 0 };
-  if (!step.queue.length) return;
-  lock(true);
-  stepPrint();
+  reset();
+  step = { q: queue(), idx: 0 };
+  if (!step.q.length) return;
+  lock(true); stepPrint();
 }
-
 async function stepPrint() {
-  const it = step.queue[step.idx];
+  const it = step.q[step.idx];
   it.state = 'current';
-  setStatus(`Fichier ${step.idx + 1}/${step.queue.length} : <b>${esc(it.file.name)}</b> — préparation…`);
+  setStatus(`Fichier ${step.idx + 1} sur ${step.q.length} : <b>${esc(it.file.name)}</b>, préparation…`);
+  render(); el.root.innerHTML = '';
+  try { await renderInto(it); await afterPrint(); it.state = 'done'; }
+  catch (err) { it.state = 'error'; it.msg = 'Lecture impossible : ' + err.message; }
+  el.root.innerHTML = '';
   render();
-  els.printRoot.innerHTML = '';
-  try {
-    const box = await renderInto(it);
-    await settle(box);
-    if (it.kind === 'excel') fitSheets(box);
-    await afterPrint();
-    it.state = 'done';
-  } catch (err) {
-    it.state = 'error';
-    it.msg = 'Échec : ' + err.message;
-  }
-  els.printRoot.innerHTML = '';
-  render();
-  const last = step.idx >= step.queue.length - 1;
-  if (last) {
-    setStatus('Terminé : tous les fichiers ont été traités.');
-    lock(false);
-    return;
-  }
-  const next = step.queue[step.idx + 1];
-  const pct = ((step.idx + 1) / step.queue.length) * 100;
-  setStatus(`${step.idx + 1}/${step.queue.length} traité. Suivant : <b>${esc(next.file.name)}</b>
+  if (step.idx >= step.q.length - 1) { setStatus('Tous les fichiers ont été traités.'); lock(false); return; }
+  const next = step.q[step.idx + 1];
+  const pct = ((step.idx + 1) / step.q.length) * 100;
+  setStatus(`${step.idx + 1} sur ${step.q.length} traité. Suivant : <b>${esc(next.file.name)}</b>
     <div class="bar"><i style="width:${pct}%"></i></div>
-    <div class="row">
-      <button class="btn primary small" id="s-next">Imprimer le suivant</button>
-      <button class="btn small" id="s-redo">Réimprimer celui-ci</button>
-      <button class="btn small" id="s-stop">Arrêter</button>
-    </div>`);
+    <div class="btns"><button class="btn solid sm" id="s-next">Imprimer le suivant</button>
+    <button class="btn sm" id="s-redo">Réimprimer celui-ci</button><button class="btn ghost sm" id="s-stop">Arrêter</button></div>`);
   $('#s-next').onclick = () => { step.idx++; stepPrint(); };
   $('#s-redo').onclick = () => { it.state = 'idle'; stepPrint(); };
   $('#s-stop').onclick = () => { setStatus('Arrêté. Les fichiers restants n\'ont pas été imprimés.'); lock(false); };
