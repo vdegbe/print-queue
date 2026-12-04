@@ -88,11 +88,14 @@ h1{margin:0;font:700 clamp(40px,6vw,64px)/.95 var(--display);letter-spacing:.005
 .preview-head{padding:14px 18px;border-bottom:1.5px solid var(--ink);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .preview-body{flex:1;overflow:auto;background:#dfe4ec;padding:16px}
 .preview-body .doc{margin:0 auto}
-.doc section.docx{background:#fff;margin:0 auto 14px;box-shadow:0 1px 8px #0e1a2b33}
+.doc section.docx,.pdf-page{background:#fff;margin:0 auto 14px;box-shadow:0 1px 8px #0e1a2b33}
+.pdf-page canvas{display:block;width:100%;height:auto}
+.pdf-page.port{width:794px}.pdf-page.land{width:1123px}
 
 /* Impression : seul #print-root est imprimé */
 #print-root{position:absolute;left:-100000px;top:0;width:1100px}
 @page{size:A4 portrait;margin:0}
+@page land{size:A4 landscape;margin:0}
 @media print{
   html,body{height:auto;background:#fff}
   #app{display:none!important}
@@ -102,6 +105,11 @@ h1{margin:0;font:700 clamp(40px,6vw,64px)/.95 var(--display);letter-spacing:.005
   #print-root .doc{margin:0;padding:0}
   #print-root .doc section.docx{margin:0!important;box-shadow:none!important;overflow:hidden}
   #print-root .doc section.docx + section.docx{break-before:page}
+  #print-root .pdf-page{margin:0;box-shadow:none;break-after:page;overflow:hidden}
+  #print-root .pdf-page.port{width:210mm;height:297mm;page:auto}
+  #print-root .pdf-page.land{width:297mm;height:210mm;page:land}
+  #print-root .pdf-page canvas{width:100%;height:100%;object-fit:contain}
+  #print-root > div:last-child .pdf-page:last-child{break-after:auto}
 }
 @media (max-width:980px){
   .work{grid-template-columns:1fr}

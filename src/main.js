@@ -1,4 +1,4 @@
-import { renderFile, settle, isWord, extOf } from './render.js';
+import { renderFile, settle, kindOf, extOf } from './render.js';
 
 const $ = (s) => document.querySelector(s);
 const el = {
@@ -77,10 +77,10 @@ function buildItems() {
     const items = g.entries
       .filter(({ path }) => includeSub || path.split('/').length <= 2 || !g.isFolder)
       .map(({ file, path }) => prev.get(path) || {
-        id: ++uid, file, path, word: isWord(file.name), enabled: isWord(file.name), state: 'idle', msg: '',
+        id: ++uid, file, path, kind: kindOf(file.name), word: !!kindOf(file.name), enabled: !!kindOf(file.name), state: 'idle', msg: '',
       });
     g.items = items.map((it) => {
-      if (!it.word) it.msg = extOf(it.file.name) === 'doc' ? 'Ancien format .doc : enregistre-le en .docx' : 'Ignoré : seuls les fichiers Word (.docx) sont gérés';
+      if (!it.word) it.msg = extOf(it.file.name) === 'doc' ? 'Ancien format .doc : enregistre-le en .docx' : 'Ignoré : seuls les fichiers Word (.docx) et PDF sont gérés';
       return it;
     });
     sortGroup(g);
@@ -140,7 +140,7 @@ function render() {
         : it.state === 'done' ? '<small class="ok">Envoyé à l\'impression</small>'
         : it.state === 'current' ? '<small class="run">En cours…</small>'
         : it.msg ? `<small class="err">${esc(it.msg)}</small>`
-        : `<small>${fmtSize(it.file.size)}${sub ? ' · ' + esc(sub) : ''}</small>`;
+        : `<small>${it.kind === 'pdf' ? 'PDF' : 'Word'} · ${fmtSize(it.file.size)}${sub ? ' · ' + esc(sub) : ''}</small>`;
       row.innerHTML = `<span class="seq${it.state === 'current' ? ' cur' : ''}">${seq}</span>
         <div class="meta"><b title="${esc(it.path)}">${esc(it.file.name)}</b>${info}</div>
         <div class="acts">
@@ -205,13 +205,13 @@ async function showPreview(it) {
   el.preview.innerHTML = '<p class="muted pad">Chargement…</p>';
   const box = document.createElement('div');
   try {
-    const wrap = await renderFile(it.file, box);
+    const wrap = await renderFile(it.file, box, { scale: 1.3 });
     if (tok !== pvToken) return;
     el.preview.innerHTML = '';
     el.preview.appendChild(box);
     await settle(box);
     const avail = el.preview.clientWidth - 32;
-    const w = Math.max(...[...wrap.querySelectorAll('section.docx')].map((s) => s.offsetWidth), 1);
+    const w = Math.max(...[...wrap.querySelectorAll('section.docx, .pdf-page')].map((s) => s.offsetWidth), 1);
     if (w > avail) wrap.style.zoom = (avail / w).toFixed(3);
   } catch (err) {
     if (tok === pvToken) el.preview.innerHTML = `<p class="muted pad">Impossible d'afficher ce fichier : ${esc(err.message)}</p>`;
