@@ -1,229 +1,278 @@
-import { renderFile, settle, kindOf, extOf } from './render.js';
+import { listProfiles, saveProfile, deleteProfile } from './db.js';
+import { FIELDS, INTERVENTIONS, PASSAGES, DEFAULT_HORAIRES, norm, readWorkbook, readSheet, resolveColumns, buildRows } from './excel.js';
+import { prepareTemplate, renderAvis, pickTemplate } from './avis.js';
 
 const $ = (s) => document.querySelector(s);
-const el = {
-  intake: $('#intake'), pick: $('#pick'), picker: $('#picker'), work: $('#work'), list: $('#list'),
-  sort: $('#sort'), sub: $('#sub'), add: $('#add'), clear: $('#clear'), print: $('#print'),
-  status: $('#status'), preview: $('#preview'), pvTitle: $('#pv-title'), root: $('#print-root'),
-  summary: $('#summary'), detail: $('#detail'),
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const uid = () => Math.random().toString(36).slice(2, 10);
+
+const S = { profiles: [], profile: null, wb: null, file: null, sheet: '', data: null, headers: [], rows: [], selected: new Set(), active: null, busy: false };
+const prepared = new Map();
+
+/* ================= Bailleurs ================= */
+async function loadProfiles(selectId) {
+  try { S.profiles = (await listProfiles()).sort((a, b) => a.name.localeCompare(b.name, 'fr')); }
+  catch { S.profiles = []; showStatus('Le navigateur ne permet pas d\'enregistrer les bailleurs (navigation privée ?).'); }
+  const last = selectId || localStorage.getItem('avis-last-profile');
+  S.profile = S.profiles.find((p) => p.id === last) || S.profiles[0] || null;
+  prepared.clear(); styled.clear(); document.getElementById('style-store').innerHTML = '';
+  const sel = $('#profile');
+  sel.innerHTML = S.profiles.length ? S.profiles.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('') : '<option value="">Aucun bailleur : clique sur « Nouveau »</option>';
+  if (S.profile) sel.value = S.profile.id;
+  $('#p-edit').disabled = !S.profile;
+  const p = S.profile;
+  $('#p-info').textContent = p ? `${p.templates?.length || 0} modèle(s) Word · ${[p.logoEntity, p.logoClient].filter(Boolean).length} logo(s)` : '';
+  if (S.wb) recompute();
+}
+$('#profile').onchange = (e) => {
+  S.profile = S.profiles.find((p) => p.id === e.target.value) || null;
+  localStorage.setItem('avis-last-profile', e.target.value);
+  loadProfiles(e.target.value);
 };
 
-const IGNORED = /^(~\$|\.|thumbs\.db$|desktop\.ini$)/i;
-const natural = (a, b) => a.localeCompare(b, 'fr', { numeric: true, sensitivity: 'base' });
+/* ---- Fenêtre d'édition ---- */
+let draft = null;
+const dlg = $('#dlg');
 
-let uid = 0;
-/** groups: un groupe par dossier importé, dans l'ordre d'import. */
-let groups = []; // {id, name, entries:[{file,path}], items:[]}
-let activeId = null;
-let busy = false;
-let dragId = null;
-
-/* ---------- Import ---------- */
-el.pick.onclick = el.add.onclick = () => el.picker.click();
-el.picker.onchange = () => {
-  const byFolder = new Map();
-  for (const f of el.picker.files) {
-    const path = f.webkitRelativePath || f.name;
-    const top = path.includes('/') ? path.split('/')[0] : 'Fichiers';
-    if (!byFolder.has(top)) byFolder.set(top, []);
-    byFolder.get(top).push({ file: f, path });
-  }
-  byFolder.forEach((entries, name) => addGroup(name, entries));
-  el.picker.value = '';
-};
-
-const dropZone = document.body;
-['dragenter', 'dragover'].forEach((ev) => dropZone.addEventListener(ev, (e) => {
-  if (dragId !== null) return;
-  e.preventDefault(); el.intake.classList.add('over');
-}));
-['dragleave', 'drop'].forEach((ev) => dropZone.addEventListener(ev, (e) => { if (dragId === null) { e.preventDefault(); el.intake.classList.remove('over'); } }));
-dropZone.addEventListener('drop', async (e) => {
-  if (dragId !== null) return;
-  const ents = [...(e.dataTransfer.items || [])].map((i) => i.webkitGetAsEntry?.()).filter(Boolean);
-  for (const en of ents) {
-    const out = [];
-    await walk(en, '', out);
-    addGroup(en.isDirectory ? en.name : 'Fichiers', out, en.isDirectory);
-  }
-});
-
-async function walk(entry, prefix, out) {
-  const path = prefix + entry.name;
-  if (entry.isFile) out.push({ file: await new Promise((res, rej) => entry.file(res, rej)), path });
-  else if (entry.isDirectory) {
-    const reader = entry.createReader();
-    let batch;
-    do {
-      batch = await new Promise((res, rej) => reader.readEntries(res, rej));
-      for (const c of batch) await walk(c, path + '/', out);
-    } while (batch.length);
-  }
+function typeOptions(cur) {
+  const list = INTERVENTIONS.includes(cur) || !cur ? INTERVENTIONS : [cur, ...INTERVENTIONS];
+  return list.map((t) => `<option ${t === cur ? 'selected' : ''}>${esc(t)}</option>`).join('');
+}
+function passageOptions(cur) {
+  return `<option value="">Tous les passages</option>` + PASSAGES.map((p) => `<option ${p === cur ? 'selected' : ''}>${p}</option>`).join('');
+}
+function guessRule(name) {
+  const n = norm(name);
+  if (/COLONNE|VIDE.?ORDURE/.test(n)) return { type: 'NETTOYAGE DES COLONNES VIDE ORDURES', passage: '' };
+  if (/CURAGE|NOTTAGE/.test(n)) return { type: INTERVENTIONS[3], passage: '' };
+  const passage = /2ND|2E |2EME|SECOND/.test(n) ? '2e passage' : /1ER|1ERE|PREMIER/.test(n) ? '1er passage' : '';
+  if (/DESIN.*DERAT|DERAT.*DESIN/.test(n)) return { type: INTERVENTIONS[2], passage };
+  if (/DERAT/.test(n)) return { type: INTERVENTIONS[1], passage };
+  if (/DESIN/.test(n)) return { type: INTERVENTIONS[0], passage };
+  return { type: INTERVENTIONS[0], passage: '' };
 }
 
-function addGroup(name, entries, isFolder = true) {
-  const clean = entries.filter(({ file }) => !IGNORED.test(file.name));
-  if (!clean.length) return;
-  const existing = groups.find((g) => g.name === name);
-  if (existing) existing.entries.push(...clean);
-  else groups.push({ id: ++uid, name, entries: clean, items: [], isFolder });
-  buildItems();
-}
-
-function buildItems() {
-  const includeSub = el.sub.checked;
-  for (const g of groups) {
-    const prev = new Map(g.items.map((i) => [i.path, i]));
-    const items = g.entries
-      .filter(({ path }) => includeSub || path.split('/').length <= 2 || !g.isFolder)
-      .map(({ file, path }) => prev.get(path) || {
-        id: ++uid, file, path, kind: kindOf(file.name), word: !!kindOf(file.name), enabled: !!kindOf(file.name), state: 'idle', msg: '',
-      });
-    g.items = items.map((it) => {
-      if (!it.word) it.msg = extOf(it.file.name) === 'doc' ? 'Ancien format .doc : enregistre-le en .docx' : 'Ignoré : seuls les fichiers Word (.docx) et PDF sont gérés';
-      return it;
-    });
-    sortGroup(g);
+function drawDraft() {
+  $('#f-name').value = draft.name;
+  for (const k of ['1', '2']) {
+    const blob = draft[k === '1' ? 'logoEntity' : 'logoClient'];
+    const img = $(`#f-l${k}-img`);
+    if (img.dataset.url) URL.revokeObjectURL(img.dataset.url);
+    if (blob) { img.dataset.url = URL.createObjectURL(blob); img.src = img.dataset.url; } else { img.removeAttribute('src'); img.dataset.url = ''; }
   }
-  render();
-}
-
-/* Ordre : celui de l'Explorateur (nom, numérotation naturelle) ou la date */
-function sortGroup(g) {
-  const mode = el.sort.value;
-  const cmp = mode === 'date'
-    ? (a, b) => a.file.lastModified - b.file.lastModified || natural(a.path, b.path)
-    : (a, b) => natural(a.path, b.path);
-  g.items.sort(cmp);
-}
-el.sort.onchange = () => { groups.forEach(sortGroup); render(); };
-el.sub.onchange = buildItems;
-el.clear.onclick = () => {
-  if (busy) return;
-  groups = []; activeId = null; setStatus('');
-  el.preview.innerHTML = '<p class="muted pad">Sélectionne un fichier pour le voir ici.</p>'; el.pvTitle.textContent = 'Aperçu';
-  render();
-};
-
-/* ---------- Liste ---------- */
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const fmtSize = (n) => (n < 1024 ? n + ' o' : n < 1048576 ? Math.round(n / 1024) + ' Ko' : (n / 1048576).toFixed(1) + ' Mo');
-const queue = () => groups.flatMap((g) => g.items).filter((i) => i.enabled && i.word);
-
-function render() {
-  const has = groups.length > 0;
-  el.intake.hidden = has;
-  el.work.hidden = !has;
-  el.list.innerHTML = '';
-  let n = 0;
-  groups.forEach((g, gi) => {
-    const head = document.createElement('div');
-    head.className = 'group-head';
-    const nb = g.items.filter((i) => i.enabled && i.word).length;
-    head.innerHTML = `<span class="gname" title="${esc(g.name)}">${esc(g.name)}</span><small>${nb} à imprimer</small>
-      <span class="acts"><button data-a="gup" title="Monter le dossier" aria-label="Monter le dossier">▲</button>
-      <button data-a="gdown" title="Descendre le dossier" aria-label="Descendre le dossier">▼</button>
-      <button data-a="gdel" title="Retirer le dossier" aria-label="Retirer le dossier">✕</button></span>`;
-    head.querySelector('[data-a=gup]').onclick = () => moveGroup(gi, -1);
-    head.querySelector('[data-a=gdown]').onclick = () => moveGroup(gi, 1);
-    head.querySelector('[data-a=gdel]').onclick = () => { if (!busy) { groups.splice(gi, 1); render(); } };
-    el.list.appendChild(head);
-
-    g.items.forEach((it) => {
-      const row = document.createElement('div');
-      row.className = 'row' + (it.id === activeId ? ' active' : '') + (!it.enabled ? ' off' : '');
-      row.draggable = !busy && it.word;
-      row.dataset.id = it.id;
-      const seq = it.enabled && it.word ? ++n : '–';
-      const sub = it.path.split('/').slice(1, -1).join(' / ');
-      const info = it.state === 'error' ? `<small class="err">${esc(it.msg)}</small>`
-        : it.state === 'done' ? '<small class="ok">Envoyé à l\'impression</small>'
-        : it.state === 'current' ? '<small class="run">En cours…</small>'
-        : it.msg ? `<small class="err">${esc(it.msg)}</small>`
-        : `<small>${it.kind === 'pdf' ? 'PDF' : 'Word'} · ${fmtSize(it.file.size)}${sub ? ' · ' + esc(sub) : ''}</small>`;
-      row.innerHTML = `<span class="seq${it.state === 'current' ? ' cur' : ''}">${seq}</span>
-        <div class="meta"><b title="${esc(it.path)}">${esc(it.file.name)}</b>${info}</div>
-        <div class="acts">
-          <input type="checkbox" ${it.enabled ? 'checked' : ''} ${it.word ? '' : 'disabled'} aria-label="Inclure ${esc(it.file.name)}" />
-          <button data-a="up" title="Monter" aria-label="Monter">▲</button>
-          <button data-a="down" title="Descendre" aria-label="Descendre">▼</button>
-          <span class="handle" title="Glisser pour réordonner" aria-hidden="true">⠿</span>
-        </div>`;
-      row.querySelector('input').onchange = (e) => { it.enabled = e.target.checked; render(); };
-      row.querySelector('[data-a=up]').onclick = (e) => { e.stopPropagation(); move(g, it, -1); };
-      row.querySelector('[data-a=down]').onclick = (e) => { e.stopPropagation(); move(g, it, 1); };
-      row.onclick = (e) => { if (e.target.tagName !== 'INPUT' && e.target.tagName !== 'BUTTON') showPreview(it); };
-      wireDrag(row, g, it);
-      el.list.appendChild(row);
-    });
+  $('#f-tpls').innerHTML = '';
+  draft.templates.forEach((t) => {
+    const row = document.createElement('div');
+    row.className = 'tpl';
+    row.innerHTML = `<span class="name" title="${esc(t.name)}">${esc(t.name)}</span>
+      <select aria-label="Type d'intervention">${typeOptions(t.type)}</select>
+      <select aria-label="Passage">${passageOptions(t.passage)}</select>
+      <button type="button" class="btn ghost sm danger" aria-label="Retirer ce modèle">Retirer</button>`;
+    const [selT, selP] = row.querySelectorAll('select');
+    selT.onchange = () => { t.type = selT.value; };
+    selP.onchange = () => { t.passage = selP.value; };
+    row.querySelector('button').onclick = () => { draft.templates = draft.templates.filter((x) => x !== t); drawDraft(); };
+    $('#f-tpls').appendChild(row);
   });
-  const total = queue().length;
-  const all = groups.reduce((s, g) => s + g.items.length, 0);
-  el.summary.textContent = `${total} fichier${total > 1 ? 's' : ''} à imprimer`;
-  el.detail.textContent = `${groups.length} dossier${groups.length > 1 ? 's' : ''}, ${all} fichier${all > 1 ? 's' : ''} lu${all > 1 ? 's' : ''}.`;
-  el.print.disabled = busy || total === 0;
-  el.print.textContent = total ? `Imprimer ${total} fichier${total > 1 ? 's' : ''}` : 'Imprimer';
+  $('#f-hor').value = draft.horaires;
+  $('#f-cols').innerHTML = FIELDS.map((f) => `<label>${esc(f.label)}<input data-k="${f.key}" value="${esc(draft.mapping[f.key] || '')}" placeholder="${esc(f.def)}" /></label>`).join('');
+  $('#f-del').hidden = !draft.saved;
+  $('#dlg-title').textContent = draft.saved ? 'Modifier le bailleur' : 'Nouveau bailleur';
 }
+function openDialog(p) {
+  draft = p
+    ? { ...p, templates: p.templates.map((t) => ({ ...t })), mapping: { ...(p.mapping || {}) }, saved: true }
+    : { id: uid(), name: '', logoEntity: null, logoClient: null, templates: [], mapping: {}, horaires: DEFAULT_HORAIRES, saved: false };
+  drawDraft();
+  dlg.showModal();
+}
+$('#p-new').onclick = () => openDialog(null);
+$('#p-edit').onclick = () => S.profile && openDialog(S.profile);
+$('#f-cancel').onclick = () => dlg.close();
+$('#f-l1').onchange = (e) => { draft.logoEntity = e.target.files[0] || draft.logoEntity; e.target.value = ''; drawDraft(); };
+$('#f-l2').onchange = (e) => { draft.logoClient = e.target.files[0] || draft.logoClient; e.target.value = ''; drawDraft(); };
+$('#f-addtpl').onclick = () => $('#f-tplfile').click();
+$('#f-tplfile').onchange = (e) => {
+  for (const f of e.target.files) draft.templates.push({ id: uid(), name: f.name, blob: f, ...guessRule(f.name) });
+  e.target.value = ''; drawDraft();
+};
+$('#f-name').oninput = (e) => { draft.name = e.target.value; };
+$('#pf').onsubmit = async (e) => {
+  e.preventDefault();
+  draft.name = $('#f-name').value.trim();
+  draft.horaires = $('#f-hor').value;
+  draft.mapping = {};
+  document.querySelectorAll('#f-cols input').forEach((i) => { if (i.value.trim()) draft.mapping[i.dataset.k] = i.value.trim(); });
+  const { saved, ...clean } = draft;
+  try { await saveProfile(clean); } catch { alert('Impossible d\'enregistrer ce bailleur dans le navigateur.'); return; }
+  localStorage.setItem('avis-last-profile', clean.id);
+  dlg.close();
+  await loadProfiles(clean.id);
+};
+$('#f-del').onclick = async () => {
+  if (!confirm(`Supprimer le bailleur « ${draft.name} » ? Ses modèles et logos seront effacés de ce navigateur.`)) return;
+  await deleteProfile(draft.id);
+  dlg.close();
+  await loadProfiles();
+};
 
-function move(g, it, d) {
-  const i = g.items.indexOf(it), j = i + d;
-  if (j < 0 || j >= g.items.length) return;
-  [g.items[i], g.items[j]] = [g.items[j], g.items[i]];
-  render();
-}
-function moveGroup(i, d) {
-  const j = i + d;
-  if (busy || j < 0 || j >= groups.length) return;
-  [groups[i], groups[j]] = [groups[j], groups[i]];
-  render();
-}
-function wireDrag(row, g, it) {
-  row.ondragstart = (e) => { dragId = it.id; row.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', 'row'); };
-  row.ondragend = () => { dragId = null; row.classList.remove('dragging'); document.querySelectorAll('.dropline').forEach((x) => x.classList.remove('dropline')); };
-  row.ondragover = (e) => { if (dragId === null) return; e.preventDefault(); row.classList.add('dropline'); };
-  row.ondragleave = () => row.classList.remove('dropline');
-  row.ondrop = (e) => {
-    if (dragId === null) return;
-    e.preventDefault(); e.stopPropagation();
-    const from = g.items.findIndex((x) => x.id === dragId);
-    if (from >= 0) {
-      const [m] = g.items.splice(from, 1);
-      g.items.splice(g.items.indexOf(it), 0, m);
-    }
-    dragId = null; render();
-  };
-}
+/* ================= Excel ================= */
+const intake = $('#intake');
+$('#x-pick').onclick = () => $('#x-file').click();
+$('#x-change').onclick = () => $('#x-file').click();
+$('#x-file').onchange = (e) => { if (e.target.files[0]) importFile(e.target.files[0]); e.target.value = ''; };
+['dragenter', 'dragover'].forEach((ev) => document.body.addEventListener(ev, (e) => { e.preventDefault(); intake.classList.add('over'); }));
+['dragleave', 'drop'].forEach((ev) => document.body.addEventListener(ev, (e) => { e.preventDefault(); intake.classList.remove('over'); }));
+document.body.addEventListener('drop', (e) => { const f = e.dataTransfer?.files?.[0]; if (f) importFile(f); });
 
-/* ---------- Aperçu ---------- */
-let pvToken = 0;
-async function showPreview(it) {
-  activeId = it.id;
-  document.querySelectorAll('.row').forEach((r) => r.classList.toggle('active', Number(r.dataset.id) === it.id));
-  el.pvTitle.textContent = it.file.name;
-  if (!it.word) { el.preview.innerHTML = `<p class="muted pad">${esc(it.msg)}</p>`; return; }
-  const tok = ++pvToken;
-  el.preview.innerHTML = '<p class="muted pad">Chargement…</p>';
-  const box = document.createElement('div');
+async function importFile(file) {
   try {
-    const wrap = await renderFile(it.file, box, { scale: 1.3 });
-    if (tok !== pvToken) return;
-    el.preview.innerHTML = '';
-    el.preview.appendChild(box);
-    await settle(box);
-    const avail = el.preview.clientWidth - 32;
-    const w = Math.max(...[...wrap.querySelectorAll('section.docx, .pdf-page')].map((s) => s.offsetWidth), 1);
-    if (w > avail) wrap.style.zoom = (avail / w).toFixed(3);
-  } catch (err) {
-    if (tok === pvToken) el.preview.innerHTML = `<p class="muted pad">Impossible d'afficher ce fichier : ${esc(err.message)}</p>`;
-  }
+    S.wb = await readWorkbook(file);
+  } catch (err) { showStatus('Fichier illisible : ' + err.message); return; }
+  S.file = file;
+  const names = S.wb.SheetNames.filter((n) => S.wb.Sheets[n]['!ref']);
+  S.sheet = names.find((n) => norm(n) === 'DONNEES') || names[0] || '';
+  $('#x-sheet').innerHTML = names.map((n) => `<option ${n === S.sheet ? 'selected' : ''}>${esc(n)}</option>`).join('');
+  $('#x-name').textContent = file.name;
+  intake.hidden = true; $('#x-loaded').hidden = false;
+  recompute(true);
+}
+$('#x-sheet').onchange = (e) => { S.sheet = e.target.value; recompute(true); };
+
+function recompute(resetSelection) {
+  if (!S.wb) return;
+  S.data = readSheet(S.wb, S.sheet);
+  S.headers = S.data.headers;
+  const cols = resolveColumns(S.headers, S.profile?.mapping);
+  S.cols = cols;
+  S.rows = buildRows(S.data, cols, S.profile?.horaires || DEFAULT_HORAIRES);
+  if (resetSelection) { S.selected = new Set(S.rows.filter(printable).map((r) => r.id)); S.active = null; }
+  drawColumns(cols);
+  drawList();
 }
 
-/* ---------- Impression ---------- */
-const mode = () => document.querySelector('input[name=mode]:checked').value;
-el.print.onclick = () => (mode() === 'batch' ? printBatch() : startStep());
-function setStatus(html) { el.status.hidden = !html; el.status.innerHTML = html || ''; }
-function lock(v) { busy = v; render(); }
+function drawColumns(cols) {
+  const missing = FIELDS.filter((f) => cols[f.key] < 0);
+  $('#cols-sum').textContent = missing.length ? `Colonnes à vérifier (${missing.length} introuvable${missing.length > 1 ? 's' : ''})` : 'Colonnes reconnues';
+  $('#cols-sum').className = missing.length ? 'warn' : '';
+  $('#cols').open = missing.length > 0;
+  $('#cols-body').innerHTML = FIELDS.map((f) => `<label class="${cols[f.key] < 0 ? 'miss' : ''}">${esc(f.label)}
+    <select data-k="${f.key}"><option value="">— choisir —</option>${S.headers.map((h, i) => (h ? `<option value="${i}" ${cols[f.key] === i ? 'selected' : ''}>${esc(h)}</option>` : '')).join('')}</select></label>`).join('');
+  $('#cols-body').querySelectorAll('select').forEach((sel) => {
+    sel.onchange = async () => {
+      if (!S.profile) { showStatus('Choisis ou crée d\'abord un bailleur.'); return; }
+      const key = sel.dataset.k;
+      S.profile.mapping = { ...(S.profile.mapping || {}) };
+      if (sel.value === '') delete S.profile.mapping[key]; else S.profile.mapping[key] = S.headers[Number(sel.value)];
+      try { await saveProfile(S.profile); } catch { /* sans enregistrement */ }
+      recompute(true);
+    };
+  });
+}
 
+/* ================= Liste ================= */
+function tplFor(row) { return S.profile ? pickTemplate(S.profile, row) : null; }
+function printable(row) { return row.nb > 0 && !!tplFor(row) && !!row.date && (!row.creneauSrc || !!row.horaire); }
+
+function drawList() {
+  const has = S.rows.length > 0;
+  $('#s3').hidden = !has;
+  const list = $('#list');
+  list.innerHTML = '';
+  if (!has) { return; }
+  // groupes : suites de lignes ayant la même date
+  const groups = [];
+  for (const r of S.rows) {
+    const g = groups[groups.length - 1];
+    if (g && g.key === r.dateKey) g.rows.push(r); else groups.push({ key: r.dateKey, label: r.dateLong || 'Sans date', rows: [r] });
+  }
+  for (const g of groups) {
+    const head = document.createElement('div');
+    head.className = 'dayhead';
+    const ok = g.rows.filter(printable);
+    const all = ok.length > 0 && ok.every((r) => S.selected.has(r.id));
+    head.innerHTML = `<input type="checkbox" ${all ? 'checked' : ''} ${ok.length ? '' : 'disabled'} aria-label="Tout sélectionner pour ce jour"><span class="d">${esc(g.label)}</span><small>${ok.reduce((s, r) => s + r.nb, 0)} avis</small>`;
+    head.querySelector('input').onchange = (e) => { ok.forEach((r) => (e.target.checked ? S.selected.add(r.id) : S.selected.delete(r.id))); drawList(); };
+    list.appendChild(head);
+    for (const r of g.rows) list.appendChild(rowEl(r));
+  }
+  updateSummary();
+}
+
+function problem(r) {
+  if (!tplFor(r) && r.nb > 0) return S.profile ? `Aucun modèle pour « ${r.type || '?'} » ${r.passage || ''}`.trim() : 'Choisis un bailleur';
+  return r.issues[0] || '';
+}
+function rowEl(r) {
+  const el = document.createElement('div');
+  const can = printable(r);
+  el.className = 'row' + (S.active === r.id ? ' active' : '') + (!S.selected.has(r.id) ? ' off' : '');
+  const pb = problem(r);
+  const state = r.state === 'done' ? '<small class="ok">Envoyé à l\'impression</small>'
+    : r.state === 'current' ? '<small class="run">En cours…</small>'
+    : r.state === 'error' ? `<small class="err">${esc(r.msg)}</small>`
+    : pb ? `<small class="err">${esc(pb)}</small>`
+    : `<small>${esc([r.type, r.passage, r.horaire && r.horaire.replace(/^De /, '')].filter(Boolean).join(' · '))}</small>`;
+  el.innerHTML = `<input type="checkbox" ${S.selected.has(r.id) ? 'checked' : ''} ${can ? '' : 'disabled'} aria-label="Imprimer cet avis">
+    <div class="meta"><b title="${esc(r.adresse)}">${esc(r.adresse || '(adresse vide)')}</b>${state}</div>
+    <div class="copies">${r.nb}<small>exemplaire${r.nb > 1 ? 's' : ''}</small></div>`;
+  el.querySelector('input').onchange = (e) => { e.target.checked ? S.selected.add(r.id) : S.selected.delete(r.id); el.classList.toggle('off', !e.target.checked); updateSummary(); };
+  el.onclick = (e) => { if (e.target.tagName !== 'INPUT') showPreview(r); };
+  return el;
+}
+
+function counts() {
+  const sel = S.rows.filter((r) => S.selected.has(r.id) && printable(r));
+  return { rows: sel, pages: sel.reduce((s, r) => s + r.nb, 0), noTpl: S.rows.filter((r) => r.nb > 0 && !tplFor(r)).length };
+}
+function updateSummary() {
+  const c = counts();
+  $('#summary').textContent = `${S.rows.length} ligne${S.rows.length > 1 ? 's' : ''} dans le fichier${c.noTpl ? `, dont ${c.noTpl} sans modèle Word` : ''}.`;
+  $('#print').disabled = S.busy || c.pages === 0;
+  $('#print').textContent = c.pages ? `Imprimer ${c.pages} avis` : 'Aucun avis sélectionné';
+}
+
+/* ================= Aperçu ================= */
+let pvTok = 0;
+async function templateBytes(profile, tpl) {
+  const key = `${profile.id}:${tpl.id}`;
+  if (!prepared.has(key)) prepared.set(key, await prepareTemplate(tpl.blob, profile));
+  return prepared.get(key);
+}
+/** Un seul jeu de styles par modèle, gardé dans la page ; les autres rendus utilisent un conteneur jetable. */
+const styled = new Set();
+function styleHostFor(key) {
+  if (styled.has(key)) return null;
+  styled.add(key);
+  const host = document.createElement('div');
+  host.dataset.styles = key;
+  document.getElementById('style-store').appendChild(host);
+  return host;
+}
+async function showPreview(r) {
+  S.active = r.id;
+  document.querySelectorAll('#list .row').forEach((e) => e.classList.remove('active'));
+  drawList();
+  $('#pv-title').textContent = r.adresse || 'Avis';
+  const tpl = tplFor(r);
+  const box = $('#preview');
+  if (!tpl) { box.innerHTML = `<p class="muted pad">${esc(problem(r) || 'Aucun modèle')}. Ajoute le modèle Word correspondant dans « Modifier » du bailleur.</p>`; return; }
+  const tok = ++pvTok;
+  box.innerHTML = '<p class="muted pad">Chargement…</p>';
+  const holder = document.createElement('div');
+  try {
+    const wrap = await renderAvis(await templateBytes(S.profile, tpl), r, holder, styleHostFor(`${S.profile.id}:${tpl.id}`));
+    if (tok !== pvTok) return;
+    box.innerHTML = ''; box.appendChild(holder);
+    const avail = box.clientWidth - 32;
+    const w = Math.max(...[...wrap.querySelectorAll('section.docx')].map((s) => s.offsetWidth), 1);
+    if (w > avail) wrap.style.zoom = (avail / w).toFixed(3);
+  } catch (err) { if (tok === pvTok) box.innerHTML = `<p class="muted pad">Impossible d'afficher cet avis : ${esc(err.message)}</p>`; }
+}
+
+/* ================= Impression ================= */
+function showStatus(html) { $('#status').hidden = !html; $('#status').innerHTML = html || ''; if (html && $('#s3').hidden) { $('#s3').hidden = false; } }
+const tick = () => new Promise((r) => setTimeout(r, 0));
 function afterPrint() {
   return new Promise((resolve) => {
     let done = false;
@@ -233,64 +282,40 @@ function afterPrint() {
     setTimeout(fin, 1500);
   });
 }
-async function renderInto(it) {
-  const box = document.createElement('div');
-  el.root.appendChild(box);
-  await renderFile(it.file, box);
-  await settle(box);
-}
-const reset = () => groups.forEach((g) => g.items.forEach((i) => { if (i.word) { i.state = 'idle'; i.msg = ''; } }));
 
-async function printBatch() {
-  const q = queue();
-  if (!q.length) return;
-  lock(true); el.root.innerHTML = ''; reset();
-  let ok = 0;
-  for (let k = 0; k < q.length; k++) {
-    const it = q[k];
-    it.state = 'current';
-    setStatus(`Préparation ${k + 1} sur ${q.length} : <b>${esc(it.file.name)}</b><div class="bar"><i style="width:${(k / q.length) * 100}%"></i></div>`);
-    render();
-    try { await renderInto(it); it.state = 'ready'; ok++; }
-    catch (err) { it.state = 'error'; it.msg = 'Lecture impossible : ' + err.message; }
+$('#print').onclick = async () => {
+  const { rows, pages } = counts();
+  if (!rows.length) return;
+  S.busy = true; updateSummary();
+  const root = $('#print-root');
+  root.innerHTML = '';
+  S.rows.forEach((r) => { r.state = ''; r.msg = ''; });
+  let ok = 0, fail = 0, made = 0;
+  for (let k = 0; k < rows.length; k++) {
+    const r = rows[k];
+    showStatus(`Préparation ${k + 1} sur ${rows.length} : <b>${esc(r.adresse)}</b><div class="bar"><i style="width:${(k / rows.length) * 100}%"></i></div>`);
+    try {
+      const holder = document.createElement('div');
+      const tp = tplFor(r);
+      const wrap = await renderAvis(await templateBytes(S.profile, tp), r, holder, styleHostFor(`${S.profile.id}:${tp.id}`));
+      for (let c = 0; c < r.nb; c++) {
+        const box = document.createElement('div');
+        box.appendChild(c === 0 ? wrap : wrap.cloneNode(true));
+        root.appendChild(box); made++;
+      }
+      r.state = 'ready'; ok++;
+    } catch (err) { r.state = 'error'; r.msg = 'Échec : ' + err.message; fail++; }
+    if (k % 5 === 4) await tick();
   }
-  render();
-  if (!ok) { setStatus('Aucun fichier n\'a pu être préparé. Vérifie les messages dans la liste.'); el.root.innerHTML = ''; lock(false); return; }
-  setStatus(`Ouverture de la fenêtre d'impression pour ${ok} fichier${ok > 1 ? 's' : ''}…`);
+  if (!made) { showStatus('Aucun avis n\'a pu être préparé.'); S.busy = false; drawList(); return; }
+  showStatus(`Ouverture de la fenêtre d'impression : ${made} page${made > 1 ? 's' : ''}…`);
+  await tick();
   await afterPrint();
-  q.forEach((it) => { if (it.state === 'ready') it.state = 'done'; });
-  el.root.innerHTML = '';
-  const failed = q.filter((i) => i.state === 'error').length;
-  setStatus(`${ok} fichier${ok > 1 ? 's' : ''} envoyé${ok > 1 ? 's' : ''} à l'impression${failed ? `, ${failed} en échec (voir la liste)` : ''}.`);
-  lock(false);
-}
+  rows.forEach((r) => { if (r.state === 'ready') r.state = 'done'; });
+  root.innerHTML = '';
+  showStatus(`${made} avis envoyé${made > 1 ? 's' : ''} à l'impression${fail ? `, ${fail} ligne(s) en échec (voir la liste)` : ''}.`);
+  S.busy = false;
+  drawList();
+};
 
-let step = { q: [], idx: 0 };
-function startStep() {
-  reset();
-  step = { q: queue(), idx: 0 };
-  if (!step.q.length) return;
-  lock(true); stepPrint();
-}
-async function stepPrint() {
-  const it = step.q[step.idx];
-  it.state = 'current';
-  setStatus(`Fichier ${step.idx + 1} sur ${step.q.length} : <b>${esc(it.file.name)}</b>, préparation…`);
-  render(); el.root.innerHTML = '';
-  try { await renderInto(it); await afterPrint(); it.state = 'done'; }
-  catch (err) { it.state = 'error'; it.msg = 'Lecture impossible : ' + err.message; }
-  el.root.innerHTML = '';
-  render();
-  if (step.idx >= step.q.length - 1) { setStatus('Tous les fichiers ont été traités.'); lock(false); return; }
-  const next = step.q[step.idx + 1];
-  const pct = ((step.idx + 1) / step.q.length) * 100;
-  setStatus(`${step.idx + 1} sur ${step.q.length} traité. Suivant : <b>${esc(next.file.name)}</b>
-    <div class="bar"><i style="width:${pct}%"></i></div>
-    <div class="btns"><button class="btn solid sm" id="s-next">Imprimer le suivant</button>
-    <button class="btn sm" id="s-redo">Réimprimer celui-ci</button><button class="btn ghost sm" id="s-stop">Arrêter</button></div>`);
-  $('#s-next').onclick = () => { step.idx++; stepPrint(); };
-  $('#s-redo').onclick = () => { it.state = 'idle'; stepPrint(); };
-  $('#s-stop').onclick = () => { setStatus('Arrêté. Les fichiers restants n\'ont pas été imprimés.'); lock(false); };
-}
-
-render();
+loadProfiles();

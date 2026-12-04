@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Impression en série — Word et PDF</title>
+  <title>Avis de passage</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Public+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
@@ -12,58 +12,104 @@
 <body>
   <div id="app">
     <header class="masthead">
-      <h1>Impression en série</h1>
-      <p>Importe un ou plusieurs dossiers. Les fichiers Word et PDF sont imprimés dans l'ordre où ils apparaissent dans le dossier.</p>
+      <h1>Avis de passage</h1>
+      <p>Choisis le bailleur, importe son Excel : les avis sont remplis et imprimés dans l'ordre du fichier.</p>
     </header>
 
-    <section id="intake" class="intake" tabindex="0" aria-label="Importer des dossiers">
-      <span class="crop tl"></span><span class="crop tr"></span><span class="crop bl"></span><span class="crop br"></span>
-      <div class="intake-body">
-        <strong>Dépose un dossier ici</strong>
-        <span>ou</span>
-        <button id="pick" class="btn solid" type="button">Choisir un dossier</button>
+    <div class="work">
+      <div class="col">
+        <section class="card" aria-labelledby="h1">
+          <h2 id="h1"><span class="n">1</span>Bailleur</h2>
+          <div class="line">
+            <select id="profile" aria-label="Bailleur"></select>
+            <button id="p-new" class="btn" type="button">Nouveau</button>
+            <button id="p-edit" class="btn" type="button">Modifier</button>
+          </div>
+          <p id="p-info" class="muted"></p>
+        </section>
+
+        <section class="card" aria-labelledby="h2">
+          <h2 id="h2"><span class="n">2</span>Données</h2>
+          <div id="intake" class="intake" tabindex="0">
+            <span class="crop tl"></span><span class="crop tr"></span><span class="crop bl"></span><span class="crop br"></span>
+            <div class="intake-body">
+              <strong>Dépose l'Excel ici</strong>
+              <button id="x-pick" class="btn solid" type="button">Choisir un fichier Excel</button>
+            </div>
+          </div>
+          <input id="x-file" type="file" accept=".xlsx,.xlsm,.xls,.csv" hidden />
+          <div id="x-loaded" hidden>
+            <div class="line">
+              <b id="x-name"></b>
+              <label class="field">Feuille <select id="x-sheet"></select></label>
+              <button id="x-change" class="btn ghost" type="button">Changer de fichier</button>
+            </div>
+            <details id="cols"><summary id="cols-sum">Colonnes</summary><div id="cols-body" class="cols-body"></div></details>
+          </div>
+        </section>
+
+        <section class="card list-card" aria-labelledby="h3" id="s3" hidden>
+          <h2 id="h3"><span class="n">3</span>Avis à imprimer</h2>
+          <p id="summary" class="muted"></p>
+          <div id="list" class="list"></div>
+          <div class="runbar">
+            <button id="print" class="btn solid big" type="button">Imprimer</button>
+          </div>
+          <div id="status" class="status" role="status" hidden></div>
+        </section>
       </div>
-      <input id="picker" type="file" webkitdirectory multiple hidden />
-    </section>
-
-    <div id="work" class="work" hidden>
-      <section class="queue" aria-label="File d'impression">
-        <div class="queue-head">
-          <div>
-            <h2 id="summary">File d'impression</h2>
-            <p id="detail" class="muted"></p>
-          </div>
-          <div class="controls">
-            <label class="field">Ordre
-              <select id="sort">
-                <option value="name">Nom, comme l'Explorateur</option>
-                <option value="date">Date de modification</option>
-              </select>
-            </label>
-            <label class="field check"><input type="checkbox" id="sub" /> Sous-dossiers</label>
-            <button id="add" class="btn" type="button">Ajouter un dossier</button>
-            <button id="clear" class="btn ghost" type="button">Tout retirer</button>
-          </div>
-        </div>
-        <div id="list" class="list"></div>
-
-        <div class="runbar">
-          <fieldset class="modes">
-            <legend class="sr">Mode d'impression</legend>
-            <label><input type="radio" name="mode" value="batch" checked /> <span><b>Un seul lancement</b><small>Une fenêtre d'impression pour tout</small></span></label>
-            <label><input type="radio" name="mode" value="step" /> <span><b>Fichier par fichier</b><small>Une fenêtre par fichier</small></span></label>
-          </fieldset>
-          <button id="print" class="btn solid big" type="button">Imprimer</button>
-        </div>
-        <div id="status" class="status" role="status" hidden></div>
-      </section>
 
       <aside class="preview" aria-label="Aperçu">
         <div class="preview-head" id="pv-title">Aperçu</div>
-        <div id="preview" class="preview-body"><p class="muted pad">Sélectionne un fichier pour le voir ici.</p></div>
+        <div id="preview" class="preview-body"><p class="muted pad">Clique sur un avis pour le voir ici.</p></div>
       </aside>
     </div>
   </div>
+
+  <dialog id="dlg">
+    <form method="dialog" id="pf">
+      <h2 id="dlg-title">Bailleur</h2>
+      <label class="field col2">Nom du bailleur <input id="f-name" required placeholder="Ex. Drancy Demain" /></label>
+
+      <fieldset>
+        <legend>Logos</legend>
+        <div class="logos">
+          <div><span>Logo entité (à gauche)</span><img id="f-l1-img" alt="" /><input id="f-l1" type="file" accept="image/png,image/jpeg,image/gif" /></div>
+          <div><span>Logo client (à droite)</span><img id="f-l2-img" alt="" /><input id="f-l2" type="file" accept="image/png,image/jpeg,image/gif" /></div>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Modèles Word</legend>
+        <p class="muted">Chaque modèle est utilisé pour le type d'intervention et le passage indiqués.</p>
+        <div id="f-tpls"></div>
+        <button type="button" id="f-addtpl" class="btn sm">Ajouter un modèle Word</button>
+        <input id="f-tplfile" type="file" accept=".docx" multiple hidden />
+      </fieldset>
+
+      <fieldset>
+        <legend>Horaires par créneau</legend>
+        <textarea id="f-hor" rows="4" spellcheck="false"></textarea>
+        <p class="muted">Une ligne par créneau : <code>NOM = texte affiché</code></p>
+      </fieldset>
+
+      <fieldset>
+        <legend>Colonnes de l'Excel</legend>
+        <p class="muted">Nom de la colonne dans le fichier de ce bailleur. Laisse vide pour garder le nom habituel.</p>
+        <div id="f-cols" class="cols-grid"></div>
+      </fieldset>
+
+      <div class="dlg-actions">
+        <button type="button" id="f-del" class="btn ghost danger">Supprimer ce bailleur</button>
+        <span class="spacer"></span>
+        <button type="button" id="f-cancel" class="btn">Annuler</button>
+        <button type="submit" id="f-save" class="btn solid">Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="style-store" hidden></div>
+  <div id="measure" aria-hidden="true"></div>
   <div id="print-root" aria-hidden="true"></div>
   <script type="module" src="./src/main.js"></script>
 </body>
