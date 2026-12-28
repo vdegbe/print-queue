@@ -158,6 +158,17 @@ function showPreview(rows) {
     <td>${escapeHtml(row.adresse)}</td><td>1</td>
   </tr>`).join('');
   $('#result').hidden = false;
+  const summary = $('#department-summary');
+  if (state.departmentGroups) {
+    summary.hidden = false;
+    summary.textContent = Object.entries(state.departmentGroups).sort(([a], [b]) => a.localeCompare(b)).map(([department, items]) => 'Département ' + department + ' : ' + items.length.toLocaleString('fr-FR') + ' adresses').join(' · ');
+    $('#download').hidden = true;
+    $('#emmaus-downloads').hidden = false;
+  } else {
+    summary.hidden = true;
+    $('#download').hidden = false;
+    $('#emmaus-downloads').hidden = true;
+  }
 }
 
 function escapeHtml(value) {
@@ -232,6 +243,7 @@ async function loadFile(file) {
     state.sourceName = file.name;
     state.sourceSheets = result.sheets;
     state.sourceType = result.type;
+    state.departmentGroups = result.departmentGroups || null;
     const label = result.type === 'EMMAUS' ? 'Emmaüs Habitat' : result.type;
     $('#file-name').textContent = file.name + ' · ' + label + ' · ' + result.sheets.length + ' feuille(s)';
     $('#file-line').hidden = false;
@@ -247,11 +259,14 @@ async function loadFile(file) {
 
 $('#file-input').addEventListener('change', (event) => loadFile(event.target.files?.[0]));
 $('#download').addEventListener('click', downloadWorkbook);
+$('#download-departments').addEventListener('click', downloadEmmausFiles);
+$('#download-master').addEventListener('click', downloadEmmausMaster);
 $('#reset').addEventListener('click', () => {
   state.rows = [];
   state.sourceName = '';
   state.sourceSheets = [];
   state.sourceType = '';
+  state.departmentGroups = null;
   $('#file-input').value = '';
   $('#file-line').hidden = true;
   $('#result').hidden = true;
