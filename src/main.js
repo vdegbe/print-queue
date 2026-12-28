@@ -132,8 +132,8 @@ async function importFile(file) {
   } catch (err) { showStatus('Fichier illisible : ' + err.message); return; }
   S.file = file;
   const names = S.wb.SheetNames.filter((n) => S.wb.Sheets[n]['!ref']);
-  S.departmentWorkbook = names.length > 0 && names.every((n) => /^(?:[0-9]{2}|A[0-9]{2})$/.test(n));
-  S.groupLabel = S.departmentWorkbook && names.every((n) => /^A[0-9]{2}$/.test(n)) ? 'Agence' : 'Département';
+  S.departmentWorkbook = names.length > 0 && names.every((n) => /^(?:A0[1-9](?:_\d{2})?(?:_[A-Z0-9]+)*|D\d{2}(?:_[A-Z0-9]+)*|SECT_[A-Z0-9_]+|TECH_[A-Z0-9_]+|NORD|SUD|EST|OUEST|CENTRE)$/.test(n));
+  S.groupLabel = S.departmentWorkbook ? 'Unité' : 'Feuille';
   S.sheet = S.departmentWorkbook ? names[0] : (names.find((n) => norm(n) === 'DONNEES') || names[0] || '');
   $('#x-sheet-label').textContent = S.departmentWorkbook ? S.groupLabel : 'Feuille';
   $('#x-sheet').innerHTML = names.map((n) => `<option value="${esc(n)}" ${n === S.sheet ? 'selected' : ''}>${S.departmentWorkbook ? S.groupLabel + ' ' : ''}${esc(n)}</option>`).join('');
