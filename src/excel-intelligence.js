@@ -148,7 +148,7 @@ function groupForRow(base, sheet, rowIndex, header) {
 function isLikelyPlanningSheet(name, header, workbook, sheet) {
   if (!header) return false;
   const n = normalize(name);
-  if (/REPLANIF|A PLANIFIER|DPGF|CONTACTS?|REFERENTIEL|REPARTITION|SYSTEME|CALENDRIER|AVENANT|ARCHIVE/.test(n)) return false;
+  if (/REPLANIF|A PLANIFIER|DPGF|CONTACTS?|REFERENTIEL|REPARTITION|SYSTEME|CALENDRIER|ARCHIVE/.test(n)) return false;
   const range = XLSX.utils.decode_range(sheet['!ref']);
   let addresses = 0, dated = 0;
   for (let r = header.headerRow + 1; r <= Math.min(range.e.r, header.headerRow + 35); r += 1) {
