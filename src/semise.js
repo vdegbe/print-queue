@@ -116,9 +116,8 @@ function downloadWorkbook() {
   output['!rows'] = [{ hpt: 6 }, { hpt: 6 }, { hpt: 6 }];
   for (let r = 4; r <= state.rows.length + 3; r += 1) {
     const dateCell = output['B' + r];
-    if (dateCell) dateCell.z = 'dddd, mmmm dd, yyyy';
+    if (dateCell) dateCell.z = '[$-F800]dddd, mmmm dd, yyyy';
   }
-  output['!autofilter'] = { ref: 'B4:J' + (state.rows.length + 3) };
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, output, 'Feuil2');
   const base = state.sourceName.replace(/\.(xlsx|xlsm|xls)$/i, '');
