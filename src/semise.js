@@ -18,9 +18,13 @@ function detectAndTransform(workbook, fileName = '') {
 function excelDateLabel(value) {
   let date = value;
   if (typeof value === 'number') {
-    const parsed = XLSX.SSF.parse_date_code(value);
-    if (!parsed) return String(value);
-    date = new Date(Date.UTC(parsed.y, parsed.m - 1, parsed.d));
+    if (typeof XLSX.SSF?.parse_date_code === 'function') {
+      const parsed = XLSX.SSF.parse_date_code(value);
+      if (!parsed) return String(value);
+      date = new Date(Date.UTC(parsed.y, parsed.m - 1, parsed.d));
+    } else {
+      date = new Date(Date.UTC(1899, 11, 30) + Math.floor(value) * 86400000);
+    }
   }
   if (!(date instanceof Date) || Number.isNaN(date.getTime())) return String(value ?? '');
   return new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' }).format(date);
