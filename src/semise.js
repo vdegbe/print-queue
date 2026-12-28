@@ -39,7 +39,7 @@ function showPreview(rows) {
     <td>${escapeHtml(row.programme)}</td>
     <td>${escapeHtml(row.residence)}</td>
     <td>${escapeHtml(row.commune)}</td>
-    <td>${escapeHtml(row.desinsectisation || 'DÉSINSECTISATION')}</td><td>${escapeHtml(row.passage || '1er passage')}</td>
+    <td class="empty"></td><td class="empty"></td>
     <td>${escapeHtml(row.adresse)}</td><td>1</td>
   </tr>`).join('');
   $('#result').hidden = false;
@@ -69,7 +69,7 @@ function escapeHtml(value) {
 const OUTPUT_HEADERS = ['', 'Date intervention', 'Créneau Intervention', 'Code programme', 'Résidence - Adresse 1', 'Code postal - communes', 'Type intervention', 'Num Passage', 'Adresse Intervention', 'Nb Impressions'];
 
 function makeOutputSheet(rows) {
-  const aoa = [OUTPUT_HEADERS, [], [], ...rows.map((row) => ['', row.date, row.horaire, row.programme, row.residence, row.commune, row.desinsectisation || 'DÉSINSECTISATION', row.passage || '1er passage', row.adresse, 1])];
+  const aoa = [OUTPUT_HEADERS, [], [], ...rows.map((row) => ['', row.date, row.horaire, row.programme, row.residence, row.commune, '', '', row.adresse, 1])];
   const output = XLSX.utils.aoa_to_sheet(aoa);
   // Largeurs confortables et lignes aérées, tout en conservant exactement
   // l'ordre des colonnes et le positionnement de données attendu par Avis de passage.
