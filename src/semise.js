@@ -166,29 +166,58 @@ function escapeHtml(value) {
   })[char]);
 }
 
-function downloadWorkbook() {
-  const aoa = [[], [], []];
-  for (const row of state.rows) {
-    // Même disposition que Feuil2 de SEMISE : données en B:J à partir de la ligne 4.
-    aoa.push(['', row.date, row.horaire, row.programme, row.residence, row.commune, '', '', row.adresse, 1]);
-  }
+const OUTPUT_HEADERS = ['', 'Date intervention', 'Créneau Intervention', 'Code programme', 'Résidence - Adresse 1', 'Code postal - communes', 'Type intervention', 'Num Passage', 'Adresse Intervention', 'Nb Impressions'];
+
+function makeOutputSheet(rows) {
+  const aoa = [OUTPUT_HEADERS, [], [], ...rows.map((row) => ['', row.date, row.horaire, row.programme, row.residence, row.commune, '', '', row.adresse, 1])];
   const output = XLSX.utils.aoa_to_sheet(aoa);
-  output['!cols'] = [
-    { wch: 3 }, { wch: 25 }, { wch: 13 }, { wch: 12 }, { wch: 30 },
-    { wch: 34 }, { wch: 22 }, { wch: 17 }, { wch: 42 }, { wch: 11 }
-  ];
-  output['!rows'] = [{ hpt: 6 }, { hpt: 6 }, { hpt: 6 }];
-  for (let r = 4; r <= state.rows.length + 3; r += 1) {
-    const dateCell = output['B' + r];
-    if (dateCell) dateCell.z = '[$-40C]dddd dd mmmm yyyy';
-  }
+  output['!cols'] = [{ wch: 3 }, { wch: 25 }, { wch: 13 }, { wch: 12 }, { wch: 30 }, { wch: 34 }, { wch: 22 }, { wch: 17 }, { wch: 42 }, { wch: 11 }];
+  output['!rows'] = [{ hidden: true, hpt: 1 }, { hpt: 6 }, { hpt: 6 }];
+  for (let r = 4; r <= rows.length + 3; r += 1) { if (output['B' + r]) output['B' + r].z = '[$-40C]dddd dd mmmm yyyy'; }
+  return output;
+}
+
+function makeWorkbook(rows, sheetName = 'Feuil2') {
   const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, output, 'Feuil2');
+  XLSX.utils.book_append_sheet(workbook, makeOutputSheet(rows), sheetName);
+  return workbook;
+}
+
+function saveBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+function downloadWorkbook() {
   const base = state.sourceName.replace(/\.(xlsx|xlsm|xls)$/i, '');
-  const suffix = state.sourceType === 'EMMAUS' ? '_EMMAUS_transforme' : '_transforme';
-  const outputName = base + suffix + '.xlsx';
-  XLSX.writeFile(workbook, outputName, { compression: true });
-  $('#success').textContent = 'Téléchargement lancé : ' + outputName;
+  XLSX.writeFile(makeWorkbook(state.rows), base + '_transforme.xlsx', { compression: true });
+  $('#success').textContent = 'Téléchargement du fichier Excel transformé lancé.';
+  $('#success').hidden = false;
+}
+
+async function downloadEmmausFiles() {
+  const zip = new JSZip();
+  for (const [department, rows] of Object.entries(state.departmentGroups || {}).sort(([a], [b]) => a.localeCompare(b))) {
+    const bytes = XLSX.write(makeWorkbook(rows), { type: 'array', bookType: 'xlsx', compression: true });
+    zip.file('Emmaus_Habitat_' + department + '.xlsx', bytes);
+  }
+  const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } });
+  const base = state.sourceName.replace(/\.(xlsx|xlsm|xls)$/i, '').replace(/[^a-z0-9_-]+/gi, '_');
+  saveBlob(blob, base + '_fichiers_par_departement.zip');
+  $('#success').textContent = 'Archive téléchargée : un fichier Excel Feuil2 par département.';
+  $('#success').hidden = false;
+}
+
+function downloadEmmausMaster() {
+  const workbook = XLSX.utils.book_new();
+  for (const [department, rows] of Object.entries(state.departmentGroups || {}).sort(([a], [b]) => a.localeCompare(b))) {
+    XLSX.utils.book_append_sheet(workbook, makeOutputSheet(rows), department);
+  }
+  const base = state.sourceName.replace(/\.(xlsx|xlsm|xls)$/i, '').replace(/[^a-z0-9_-]+/gi, '_');
+  XLSX.writeFile(workbook, base + '_tous_departements_pour_avis.xlsx', { compression: true });
+  $('#success').textContent = 'Classeur complet téléchargé : importe-le une seule fois dans Avis de passage, puis choisis le département.';
   $('#success').hidden = false;
 }
 
