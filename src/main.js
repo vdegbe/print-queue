@@ -7,7 +7,7 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const uid = () => Math.random().toString(36).slice(2, 10);
 
-const S = { profiles: [], profile: null, wb: null, file: null, sheet: '', data: null, headers: [], rows: [], selected: new Set(), active: null, busy: false, departmentWorkbook: false };
+const S = { profiles: [], profile: null, wb: null, file: null, sheet: '', data: null, headers: [], rows: [], selected: new Set(), active: null, busy: false, departmentWorkbook: false, groupLabel: '' };
 const prepared = new Map();
 
 /* ================= Bailleurs ================= */
@@ -132,10 +132,11 @@ async function importFile(file) {
   } catch (err) { showStatus('Fichier illisible : ' + err.message); return; }
   S.file = file;
   const names = S.wb.SheetNames.filter((n) => S.wb.Sheets[n]['!ref']);
-  S.departmentWorkbook = names.length > 0 && names.every((n) => /^\\d{2}$/.test(n));
+  S.departmentWorkbook = names.length > 0 && names.every((n) => /^(?:[0-9]{2}|A[0-9]{2})$/.test(n));
+  S.groupLabel = S.departmentWorkbook && names.every((n) => /^A[0-9]{2}$/.test(n)) ? 'Agence' : 'Département';
   S.sheet = S.departmentWorkbook ? names[0] : (names.find((n) => norm(n) === 'DONNEES') || names[0] || '');
-  $('#x-sheet-label').textContent = S.departmentWorkbook ? 'Département' : 'Feuille';
-  $('#x-sheet').innerHTML = names.map((n) => `<option value="${esc(n)}" ${n === S.sheet ? 'selected' : ''}>${S.departmentWorkbook ? 'Département ' : ''}${esc(n)}</option>`).join('');
+  $('#x-sheet-label').textContent = S.departmentWorkbook ? S.groupLabel : 'Feuille';
+  $('#x-sheet').innerHTML = names.map((n) => `<option value="${esc(n)}" ${n === S.sheet ? 'selected' : ''}>${S.departmentWorkbook ? S.groupLabel + ' ' : ''}${esc(n)}</option>`).join('');
   $('#x-name').textContent = file.name;
   intake.hidden = true; $('#x-loaded').hidden = false;
   recompute(true);
