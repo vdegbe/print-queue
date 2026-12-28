@@ -2,7 +2,7 @@ import * as XLSX from 'xlsx';
 import JSZip from 'jszip';
 
 const $ = (selector) => document.querySelector(selector);
-const state = { rows: [], sourceName: '', sourceSheets: [], sourceType: '', departmentGroups: null };
+const state = { rows: [], sourceName: '', sourceSheets: [], sourceType: '', groups: null, groupType: '' };
 
 const norm = (value) => String(value ?? '')
   .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
@@ -89,7 +89,7 @@ function isEmmausTechnicianSheet(name) {
   return /^\d{2}\s*-\s*.+/.test(normalized) && !normalized.includes('GENERAL');
 }
 
-function detectAndTransform(workbook) {
+function detectAndTransform(workbook, fileName = '') {
   const semiseName = workbook.SheetNames.find((name) => norm(name) === 'SEMISE');
   if (semiseName) {
     const rows = transformSheet(workbook.Sheets[semiseName], semiseName);
@@ -119,7 +119,31 @@ function detectAndTransform(workbook) {
     }
     const rows = Object.values(departmentGroups).flat();
     if (!rows.length) throw new Error('Aucune adresse n’a été trouvée dans les feuilles de techniciens.');
-    return { rows, sheets: selectedSheets, type: 'EMMAUS', departmentGroups };
+    return { rows, sheets: selectedSheets, type: 'EMMAUS', groups: departmentGroups, groupType: 'DEPARTEMENT' };
+  }
+
+  // VALOPHIS : les feuilles de planning sont identifiées par agence (A01 à A10).
+  // Les feuilles annexes (ex. Feuil1 et répartition des techniciens) ne possèdent
+  // pas les six colonnes attendues et sont donc exclues.
+  const valophisSheets = workbook.SheetNames.filter((name) => {
+    try { locateHeaders(workbook.Sheets[name]); return true; } catch { return false; }
+  }).map((name) => {
+    const sheetAgency = norm(name).match(/\\bA\\s*0?(0?[1-9]|10)\\b/);
+    const fileAgency = norm(fileName).match(/\\bA\\s*0?(0?[1-9]|10)\\b/);
+    const raw = sheetAgency?.[1] || fileAgency?.[1];
+    if (!raw) return null;
+    return { name, agency: 'A' + String(Number(raw)).padStart(2, '0') };
+  }).filter(Boolean);
+
+  if (valophisSheets.length) {
+    const groups = {};
+    for (const { name, agency } of valophisSheets) {
+      groups[agency] ||= [];
+      groups[agency].push(...transformSheet(workbook.Sheets[name], name));
+    }
+    const rows = Object.values(groups).flat();
+    if (!rows.length) throw new Error('Aucune adresse n’a été trouvée dans les feuilles VALOPHIS.');
+    return { rows, sheets: valophisSheets.map((item) => item.name), type: 'VALOPHIS', groups, groupType: 'AGENCE' };
   }
 
   // Compatibilité avec les classeurs SEMISE dont la feuille porte un autre nom.
@@ -159,11 +183,16 @@ function showPreview(rows) {
   </tr>`).join('');
   $('#result').hidden = false;
   const summary = $('#department-summary');
-  if (state.departmentGroups) {
+  if (state.groups) {
+    const isAgency = state.groupType === 'AGENCE';
+    const noun = isAgency ? 'Agence' : 'Département';
     summary.hidden = false;
-    summary.textContent = Object.entries(state.departmentGroups).sort(([a], [b]) => a.localeCompare(b)).map(([department, items]) => 'Département ' + department + ' : ' + items.length.toLocaleString('fr-FR') + ' adresses').join(' · ');
+    summary.textContent = Object.entries(state.groups).sort(([a], [b]) => a.localeCompare(b)).map(([group, items]) => noun + ' ' + group + ' : ' + items.length.toLocaleString('fr-FR') + ' adresses').join(' · ');
     $('#download').hidden = true;
     $('#emmaus-downloads').hidden = false;
+    $('#download-departments').textContent = '↓ Télécharger les fichiers Excel par ' + (isAgency ? 'agence' : 'département') + ' (.zip)';
+    $('#download-master').textContent = '↓ Télécharger le classeur complet pour créer les avis';
+    $('#emmaus-downloads .footnote').textContent = 'Le classeur complet contient un onglet par ' + (isAgency ? 'agence' : 'département') + '. Dans Avis de passage, importe-le une seule fois, puis sélectionne ' + (isAgency ? 'l’agence' : 'le département') + ' à traiter.';
   } else {
     summary.hidden = true;
     $('#download').hidden = false;
@@ -238,17 +267,18 @@ async function loadFile(file) {
   if (!file) return;
   try {
     const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true, cellText: true });
-    const result = detectAndTransform(workbook);
+    const result = detectAndTransform(workbook, file.name);
     state.rows = result.rows;
     state.sourceName = file.name;
     state.sourceSheets = result.sheets;
     state.sourceType = result.type;
-    state.departmentGroups = result.departmentGroups || null;
+    state.groups = result.groups || null;
+    state.groupType = result.groupType || '';
     const label = result.type === 'EMMAUS' ? 'Emmaüs Habitat' : result.type;
     $('#file-name').textContent = file.name + ' · ' + label + ' · ' + result.sheets.length + ' feuille(s)';
     $('#file-line').hidden = false;
     $('#source-details').textContent = 'Feuilles utilisées : ' + result.sheets.join(', ') +
-      (result.type === 'EMMAUS' ? ' · Feuille « 93 - Général », archives et feuilles de résultats exclues.' : '');
+      (result.type === 'EMMAUS' ? ' · Feuille « 93 - Général », archives et feuilles de résultats exclues.' : result.type === 'VALOPHIS' ? ' · Feuilles de planning identifiées par agence ; feuilles annexes exclues.' : '');
     showPreview(state.rows);
   } catch (error) {
     state.rows = [];
@@ -259,14 +289,15 @@ async function loadFile(file) {
 
 $('#file-input').addEventListener('change', (event) => loadFile(event.target.files?.[0]));
 $('#download').addEventListener('click', downloadWorkbook);
-$('#download-departments').addEventListener('click', downloadEmmausFiles);
-$('#download-master').addEventListener('click', downloadEmmausMaster);
+$('#download-departments').addEventListener('click', downloadGroupedFiles);
+$('#download-master').addEventListener('click', downloadGroupedMaster);
 $('#reset').addEventListener('click', () => {
   state.rows = [];
   state.sourceName = '';
   state.sourceSheets = [];
   state.sourceType = '';
-  state.departmentGroups = null;
+  state.groups = null;
+  state.groupType = '';
   $('#file-input').value = '';
   $('#file-line').hidden = true;
   $('#result').hidden = true;
