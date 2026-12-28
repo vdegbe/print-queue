@@ -132,7 +132,7 @@ async function importFile(file) {
   } catch (err) { showStatus('Fichier illisible : ' + err.message); return; }
   S.file = file;
   const names = S.wb.SheetNames.filter((n) => S.wb.Sheets[n]['!ref']);
-  S.departmentWorkbook = names.length > 0 && names.every((n) => /^(?:(?:[A-Z0-9]+)_)*(?:A0[1-9]|D\d{2}|SECT|TECH)(?:_[A-Z0-9]+)*$/.test(n));
+  S.departmentWorkbook = names.length > 0 && names.every((n) => /^(?:(?:[A-Z0-9]+)_)*(?:A(?:0[1-9]|10)|D\d{2}|SECT|TECH)(?:_[A-Z0-9]+)*$/.test(n));
   S.groupLabel = S.departmentWorkbook ? 'Unité' : 'Feuille';
   S.sheet = S.departmentWorkbook ? names[0] : (names.find((n) => norm(n) === 'DONNEES') || names[0] || '');
   $('#x-sheet-label').textContent = S.departmentWorkbook ? S.groupLabel : 'Feuille';
