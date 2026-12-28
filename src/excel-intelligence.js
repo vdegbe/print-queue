@@ -93,7 +93,7 @@ function compactUnit(value) {
   let hash = 2166136261;
   for (let i = 0; i < normalized.length; i += 1) hash = Math.imul(hash ^ normalized.charCodeAt(i), 16777619);
   const suffix = (hash >>> 0).toString(36).toUpperCase().slice(0, 4);
-  return normalized.slice(0, 10) + '_' + suffix;
+  return (normalized.slice(0, 10).replace(/_+$/, '') || 'UNIT') + '_' + suffix;
 }
 
 function inferGroup(fileName, sheetName) {
