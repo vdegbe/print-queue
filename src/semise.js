@@ -245,7 +245,7 @@ async function downloadGroupedFiles() {
     zip.file(bailleur + '_' + group + '.xlsx', bytes);
   }
   const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } });
-  const base = state.sourceName.replace(/\\.(xlsx|xlsm|xls)$/i, '').replace(/[^a-z0-9_-]+/gi, '_');
+  const base = state.sourceName.replace(/\.(xlsx|xlsm|xls)$/i, '').replace(/[^a-z0-9_-]+/gi, '_');
   saveBlob(blob, base + '_fichiers_par_' + (state.groupType === 'AGENCE' ? 'agence' : 'departement') + '.zip');
   $('#success').textContent = 'Archive téléchargée : un fichier Excel Feuil2 par ' + (state.groupType === 'AGENCE' ? 'agence.' : 'département.');
   $('#success').hidden = false;
@@ -256,7 +256,7 @@ function downloadGroupedMaster() {
   for (const [group, rows] of Object.entries(state.groups || {}).sort(([a], [b]) => a.localeCompare(b))) {
     XLSX.utils.book_append_sheet(workbook, makeOutputSheet(rows), group);
   }
-  const base = state.sourceName.replace(/\\.(xlsx|xlsm|xls)$/i, '').replace(/[^a-z0-9_-]+/gi, '_');
+  const base = state.sourceName.replace(/\.(xlsx|xlsm|xls)$/i, '').replace(/[^a-z0-9_-]+/gi, '_');
   XLSX.writeFile(workbook, base + '_toutes_unites_pour_avis.xlsx', { compression: true });
   $('#success').textContent = 'Classeur complet téléchargé : importe-le une seule fois dans Avis de passage, puis choisis ' + (state.groupType === 'AGENCE' ? 'l’agence' : 'le département') + '.';
   $('#success').hidden = false;
