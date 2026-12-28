@@ -12,7 +12,11 @@ const ALIASES = {
   adresse: ['ADRESSE', 'ADRESSES', 'ADRESSE IMMEUBLE', 'ADRESSES IMMEUBLES', 'ADRESSE INTERVENTION', 'ADRESSE RESIDENCE'],
   commune: ['COMMUNE', 'COMMUNES', 'VILLE', 'VILLES', 'CODE POSTAL COMMUNE', 'CP VILLE'],
   gardien: ['GARDIEN', 'GARDIENS', 'ENTITE', 'ENTITES', 'GARDIENNE', 'CONTACT'],
-  logements: ['LOGEMENT', 'LOGEMENTS', 'NB LOGEMENTS', 'NOMBRE DE LOGEMENTS']
+  logements: ['LOGEMENT', 'LOGEMENTS', 'NB LOGEMENTS', 'NOMBRE DE LOGEMENTS'],
+  secteur: ['SECTEUR', 'SECTEURS', 'ZONE', 'ZONES', 'SECTEUR GEOGRAPHIQUE'],
+  agence: ['AGENCE', 'AGENCES', 'AGENCE DE GESTION'],
+  departement: ['DEPARTEMENT', 'DEPARTEMENTS', 'DPT', 'CODE DEPARTEMENT'],
+  technicien: ['TECHNICIEN', 'TECHNICIENS', 'INTERVENANT', 'INTERVENANTS']
 };
 const REQUIRED = ['date', 'programme', 'adresse'];
 
@@ -109,6 +113,28 @@ function inferGroup(fileName, sheetName) {
   const key = normalize(keyParts.join('_')).replace(/ /g, '_').slice(0, 27) || 'GENERAL';
   return { key, label, agency, department, sector, technician, bailleur };
 }
+function groupForRow(base, sheet, rowIndex, header) {
+  const value = (field) => String(readValue(sheet, rowIndex, header.mapping[field]) ?? '').trim();
+  const rawAgency = value('agence');
+  const rawDepartment = value('departement');
+  const rawSector = value('secteur');
+  const rawTechnician = value('technicien');
+  const agencyCode = rawAgency.match(/\bA\s?(?:0[1-9]|10)\b/)?.[0]?.replace(/\s/g, '') || '';
+  const department = rawDepartment.match(/\b\d{2}\b/)?.[0] || base.department;
+  const sector = rawSector ? normalize(rawSector).replace(/\s+/g, '_') : base.sector;
+  const agency = agencyCode || (rawAgency ? 'AG_' + normalize(rawAgency).replace(/\s+/g, '_') : base.agency);
+  const technician = rawTechnician || base.technician;
+  const parts = [];
+  if (base.bailleur) parts.push(base.bailleur);
+  if (agency) parts.push(agency);
+  if (department) parts.push('D' + department);
+  if (sector) parts.push('SECT', sector);
+  if (!agency && !department && !sector) parts.push('TECH', technician || 'GENERAL');
+  const key = normalize(parts.join('_')).replace(/ /g, '_').slice(0, 27) || 'GENERAL';
+  const label = [base.bailleur, agency, department, sector].filter(Boolean).join(' · ') || technician || 'Général';
+  return { key, label, agency, department, sector, technician, bailleur: base.bailleur };
+}
+
 function isLikelyPlanningSheet(name, header, workbook, sheet) {
   if (!header) return false;
   const n = normalize(name);
@@ -158,6 +184,7 @@ export function analyzeWorkbook(workbook, fileName = '') {
       }
       const address = readValue(sheet, r, header.mapping.adresse);
       if (!address) continue;
+      const rowGroup = groupForRow(group, sheet, r, header);
       const row = {
         date: toExcelDate(current.date),
         horaire: String(current.horaire ?? '').trim(),
@@ -170,12 +197,12 @@ export function analyzeWorkbook(workbook, fileName = '') {
         columnJ: 1,
         sourceSheet: sheetName,
         sourceRow: r + 1,
-        groupKey: group.key,
-        groupLabel: group.label,
-        agency: group.agency,
-        department: group.department,
-        sector: group.sector,
-        technician: group.technician
+        groupKey: rowGroup.key,
+        groupLabel: rowGroup.label,
+        agency: rowGroup.agency,
+        department: rowGroup.department,
+        sector: rowGroup.sector,
+        technician: rowGroup.technician
       };
       const missing = ['date', 'programme', 'adresse'].filter((field) => !row[field]);
       if (missing.length) {
@@ -186,8 +213,8 @@ export function analyzeWorkbook(workbook, fileName = '') {
       if (seen.has(signature)) duplicateRows.push({ sheet: sheetName, row: r + 1, address });
       else seen.add(signature);
       rows.push(row);
-      groups[group.key] ||= { label: group.label, rows: [] };
-      groups[group.key].rows.push(row);
+      groups[rowGroup.key] ||= { label: rowGroup.label, rows: [] };
+      groups[rowGroup.key].rows.push(row);
       sheetRows += 1;
     }
     if (!sheetRows) ignored.push({ sheet: sheetName, reason: 'Aucune ligne exploitable après analyse.' });
