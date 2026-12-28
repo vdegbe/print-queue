@@ -70,8 +70,11 @@ export function recognizeHeader(sheet) {
 function toExcelDate(value) {
   if (value instanceof Date && !Number.isNaN(value.getTime())) return value;
   if (typeof value === 'number') {
-    const parsed = XLSX.SSF.parse_date_code(value);
-    return parsed ? new Date(Date.UTC(parsed.y, parsed.m - 1, parsed.d)) : value;
+    if (typeof XLSX.SSF?.parse_date_code === 'function') {
+      const parsed = XLSX.SSF.parse_date_code(value);
+      return parsed ? new Date(Date.UTC(parsed.y, parsed.m - 1, parsed.d)) : value;
+    }
+    return new Date(Date.UTC(1899, 11, 30) + Math.floor(value) * 86400000);
   }
   const text = String(value ?? '').trim();
   let match = text.match(/(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/);
