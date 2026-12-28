@@ -125,7 +125,7 @@ function detectAndTransform(workbook, fileName = '') {
   // VALOPHIS : les feuilles de planning sont identifiées par agence (A01 à A10).
   // Les feuilles annexes (ex. Feuil1 et répartition des techniciens) ne possèdent
   // pas les six colonnes attendues et sont donc exclues.
-  const valophisSheets = workbook.SheetNames.filter((name) => {
+  const valophisSheets = norm(fileName).includes('VALOPHIS') ? workbook.SheetNames.filter((name) => {
     try { locateHeaders(workbook.Sheets[name]); return true; } catch { return false; }
   }).map((name) => {
     const sheetAgency = norm(name).match(/A[0-9]{2}/);
@@ -133,7 +133,7 @@ function detectAndTransform(workbook, fileName = '') {
     const agency = sheetAgency?.[0] || fileAgency?.[0];
     if (!agency) return null;
     return { name, agency };
-  }).filter(Boolean);
+  }).filter(Boolean) : [];
 
   if (valophisSheets.length) {
     const groups = {};
