@@ -1,0 +1,185 @@
+import * as XLSX from 'xlsx';
+
+const normalize = (value) => String(value ?? '')
+  .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
+
+const ALIASES = {
+  date: ['DATE', 'DATES', 'DATE INTERVENTION', 'JOUR', 'DATE PASSAGE'],
+  horaire: ['HORAIRE', 'HORAIRES', 'CRENEAU', 'CRENEAUX', 'CRENEAU HORAIRE', 'PLAGE HORAIRE'],
+  programme: ['PROGRAMME', 'PROGRAMMES', 'CODE PROGRAMME', 'N PROGRAMME', 'NO PROGRAMME'],
+  residence: ['RESIDENCE', 'RESIDENCES', 'NOM RESIDENCE', 'NOM DE RESIDENCE', 'SITE', 'IMMEUBLE'],
+  adresse: ['ADRESSE', 'ADRESSES', 'ADRESSE IMMEUBLE', 'ADRESSES IMMEUBLES', 'ADRESSE INTERVENTION', 'ADRESSE RESIDENCE'],
+  commune: ['COMMUNE', 'COMMUNES', 'VILLE', 'VILLES', 'CODE POSTAL COMMUNE', 'CP VILLE'],
+  gardien: ['GARDIEN', 'GARDIENS', 'ENTITE', 'ENTITES', 'GARDIENNE', 'CONTACT'],
+  logements: ['LOGEMENT', 'LOGEMENTS', 'NB LOGEMENTS', 'NOMBRE DE LOGEMENTS']
+};
+const REQUIRED = ['date', 'programme', 'adresse'];
+
+function cellText(cell) {
+  if (!cell) return '';
+  return String(cell.w ?? cell.v ?? '').trim();
+}
+function scoreHeader(label, aliases) {
+  if (!label) return 0;
+  if (aliases.includes(label)) return 1;
+  return aliases.reduce((best, alias) => {
+    const a = normalize(alias), b = normalize(label);
+    if (b.length > 4 && (b.includes(a) || a.includes(b))) return Math.max(best, 0.88);
+    const tokens = a.split(' ');
+    const hit = tokens.filter((token) => b.split(' ').includes(token)).length;
+    return Math.max(best, hit / Math.max(tokens.length, b.split(' ').length) * 0.72);
+  }, 0);
+}
+
+export function recognizeHeader(sheet) {
+  if (!sheet?.['!ref']) return null;
+  const range = XLSX.utils.decode_range(sheet['!ref']);
+  const end = Math.min(range.e.r, range.s.r + 59);
+  let best = null;
+  for (let r = range.s.r; r <= end; r += 1) {
+    const labels = [];
+    for (let c = range.s.c; c <= range.e.c; c += 1) {
+      const cell = sheet[XLSX.utils.encode_cell({ r, c })];
+      labels.push({ col: c, label: normalize(cell?.w ?? cell?.v) });
+    }
+    const mapping = {};
+    let total = 0;
+    for (const [field, aliases] of Object.entries(ALIASES)) {
+      const matches = labels.map((item) => ({ ...item, score: scoreHeader(item.label, aliases) }))
+        .filter((item) => item.score >= 0.68).sort((a, b) => b.score - a.score);
+      if (matches.length) {
+        mapping[field] = matches[0].col;
+        total += matches[0].score;
+      }
+    }
+    const requiredCount = REQUIRED.filter((field) => Number.isInteger(mapping[field])).length;
+    const completeness = Object.keys(mapping).length;
+    const rank = requiredCount * 10 + completeness + total / 20;
+    if (requiredCount >= 2 && (!best || rank > best.rank)) {
+      best = { headerRow: r, mapping, rank, confidence: Math.min(0.99, requiredCount / 3 * 0.55 + completeness / 7 * 0.35 + total / Math.max(1, completeness) * 0.1) };
+    }
+  }
+  return best;
+}
+
+function readValue(sheet, row, col) {
+  if (!Number.isInteger(col)) return '';
+  return cellText(sheet[XLSX.utils.encode_cell({ r: row, c: col })]);
+}
+function inferGroup(fileName, sheetName) {
+  const source = normalize(fileName + ' ' + sheetName);
+  const agency = source.match(/\bA\s?0?[1-9]\b/)?.[0]?.replace(/\s/g, '') || '';
+  const department = source.match(/\b(75|77|78|91|92|93|94|95|58|60)\b/)?.[1] || '';
+  const sector = ['NORD', 'SUD', 'EST', 'OUEST', 'CENTRE'].find((v) => new RegExp('\\b' + v + '\\b').test(source)) || '';
+  const technician = String(sheetName || '').trim();
+  const parts = [];
+  if (agency) parts.push(agency);
+  if (department) parts.push(department);
+  if (sector) parts.push(sector);
+  if (!parts.length) parts.push(technician || 'GENERAL');
+  const label = [agency, department, sector].filter(Boolean).join(' · ') || technician || 'Général';
+  const key = normalize(parts.join('_')).replace(/ /g, '_').slice(0, 27) || 'GENERAL';
+  return { key, label, agency, department, sector, technician };
+}
+
+function isLikelyPlanningSheet(name, header, workbook, sheet) {
+  if (!header) return false;
+  const n = normalize(name);
+  if (/^(FEUIL\s?\d*|CONTACTS?|REFERENTIEL|REPARTITION|SYSTEME|CALENDRIER|DPGF|AVENANT|ARCHIVE)/.test(n)) {
+    // A planning tab named Feuil2 remains valid if its header is truly a planning header.
+    if (!header.mapping.date || !header.mapping.programme || !header.mapping.adresse) return false;
+  }
+  const range = XLSX.utils.decode_range(sheet['!ref']);
+  let addresses = 0, dated = 0;
+  for (let r = header.headerRow + 1; r <= Math.min(range.e.r, header.headerRow + 35); r += 1) {
+    if (readValue(sheet, r, header.mapping.adresse)) addresses += 1;
+    if (readValue(sheet, r, header.mapping.date)) dated += 1;
+  }
+  return addresses > 0 && (dated > 0 || !Number.isInteger(header.mapping.date));
+}
+
+export function analyzeWorkbook(workbook, fileName = '') {
+  const accepted = [];
+  const ignored = [];
+  for (const sheetName of workbook.SheetNames) {
+    const sheet = workbook.Sheets[sheetName];
+    const header = recognizeHeader(sheet);
+    if (!isLikelyPlanningSheet(sheetName, header, workbook, sheet)) {
+      ignored.push({ sheet: sheetName, reason: 'Structure de planning non reconnue ou aucune adresse détectée.' });
+      continue;
+    }
+    accepted.push({ sheetName, sheet, header, group: inferGroup(fileName, sheetName) });
+  }
+  if (!accepted.length) {
+    throw new Error('Aucune feuille de planning reconnue. Vérifie que le classeur contient les dates, programmes et adresses des interventions.');
+  }
+
+  const rows = [];
+  const groups = {};
+  const seen = new Set();
+  const duplicateRows = [];
+  const warnings = [];
+  for (const item of accepted) {
+    const { sheet, header, sheetName, group } = item;
+    const range = XLSX.utils.decode_range(sheet['!ref']);
+    const current = { date: '', horaire: '', programme: '', residence: '', commune: '' };
+    let sheetRows = 0;
+    for (let r = header.headerRow + 1; r <= range.e.r; r += 1) {
+      for (const field of Object.keys(current)) {
+        const value = readValue(sheet, r, header.mapping[field]);
+        if (value) current[field] = value;
+      }
+      const address = readValue(sheet, r, header.mapping.adresse);
+      if (!address) continue;
+      const row = {
+        date: current.date,
+        horaire: current.horaire,
+        programme: current.programme,
+        residence: current.residence,
+        commune: current.commune,
+        desinsectisation: '',
+        passage: '',
+        adresse: address,
+        columnJ: 1,
+        sourceSheet: sheetName,
+        sourceRow: r + 1,
+        groupKey: group.key,
+        groupLabel: group.label,
+        agency: group.agency,
+        department: group.department,
+        sector: group.sector,
+        technician: group.technician
+      };
+      const missing = ['date', 'programme', 'adresse'].filter((field) => !row[field]);
+      if (missing.length) {
+        warnings.push({ sheet: sheetName, row: r + 1, message: 'Champs essentiels manquants : ' + missing.join(', ') });
+        continue;
+      }
+      const signature = [row.date, row.horaire, row.programme, row.adresse, row.commune].map(normalize).join('|');
+      if (seen.has(signature)) {
+        duplicateRows.push({ sheet: sheetName, row: r + 1, address });
+        continue;
+      }
+      seen.add(signature);
+      rows.push(row);
+      groups[group.key] ||= { label: group.label, rows: [] };
+      groups[group.key].rows.push(row);
+      sheetRows += 1;
+    }
+    if (!sheetRows) ignored.push({ sheet: sheetName, reason: 'Aucune ligne exploitable après analyse.' });
+  }
+  if (!rows.length) throw new Error('Aucune intervention exploitable n’a été trouvée dans le classeur.');
+  const averageConfidence = accepted.reduce((sum, item) => sum + item.header.confidence, 0) / accepted.length;
+  return {
+    rows,
+    groups,
+    sheets: accepted.map((item) => item.sheetName),
+    ignored,
+    duplicateRows,
+    warnings,
+    confidence: Math.round(averageConfidence * 100),
+    type: 'UNIVERSEL',
+    groupType: 'UNITE'
+  };
+}
