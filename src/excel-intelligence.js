@@ -69,21 +69,18 @@ function readValue(sheet, row, col) {
   return cell ? (cell.v ?? cell.w ?? '') : '';
 }
 function inferGroup(fileName, sheetName) {
-  const source = normalize(fileName + ' ' + sheetName);
-  const agency = source.match(/\bA\s?0?[1-9]\b/)?.[0]?.replace(/\s/g, '') || '';
-  const department = source.match(/\b(75|77|78|91|92|93|94|95|58|60)\b/)?.[1] || '';
-  const sector = ['NORD', 'SUD', 'EST', 'OUEST', 'CENTRE'].find((v) => new RegExp('\\b' + v + '\\b').test(source)) || '';
+  const file = normalize(fileName);
+  const sheet = normalize(sheetName);
+  const agency = (sheet.match(/\\bA\\s?0?[1-9]\\b/)?.[0] || file.match(/\\bA\\s?0?[1-9]\\b/)?.[0] || '').replace(/\\s/g, '');
+  const department = sheet.match(/\\b(75|77|78|91|92|93|94|95|58|60)\\b/)?.[1] || file.match(/\\b(75|77|78|91|92|93|94|95|58|60)\\b/)?.[1] || '';
+  const sectors = ['NORD', 'SUD', 'EST', 'OUEST', 'CENTRE'];
+  const sector = sectors.find((v) => new RegExp('\\\\b' + v + '\\\\b').test(sheet)) || sectors.find((v) => new RegExp('\\\\b' + v + '\\\\b').test(file)) || '';
   const technician = String(sheetName || '').trim();
-  const parts = [];
-  if (agency) parts.push(agency);
-  if (department) parts.push(department);
-  if (sector) parts.push(sector);
   const label = [agency, department, sector].filter(Boolean).join(' · ') || technician || 'Général';
   const keyParts = agency ? [agency, department, sector].filter(Boolean) : department ? ['D' + department, sector].filter(Boolean) : sector ? ['SECT', sector] : ['TECH', technician || 'GENERAL'];
   const key = normalize(keyParts.join('_')).replace(/ /g, '_').slice(0, 27) || 'GENERAL';
   return { key, label, agency, department, sector, technician };
 }
-
 function isLikelyPlanningSheet(name, header, workbook, sheet) {
   if (!header) return false;
   const n = normalize(name);
