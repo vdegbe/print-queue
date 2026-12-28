@@ -138,7 +138,7 @@ function groupForRow(base, sheet, rowIndex, header) {
   if (agency) parts.push(agency);
   if (department) parts.push('D' + department);
   if (sector) parts.push('SECT', sector);
-  if (!agency && !department && !sector) parts.push('TECH', normalize(technician || 'GENERAL').replace(/ /g, '_').slice(0, 8));
+  if (!agency && !department && !sector) parts.push('TECH', compactUnit(technician || 'GENERAL'));
   const key = normalize(parts.join('_')).replace(/ /g, '_').slice(0, 27) || 'GENERAL';
   const label = [base.bailleur, agency, department, sector].filter(Boolean).join(' · ') || technician || 'Général';
   const displayLabel = (agency || department || sector) ? label : [base.bailleur, technician].filter(Boolean).join(' · ') || 'Général';
