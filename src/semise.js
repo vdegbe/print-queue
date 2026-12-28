@@ -143,8 +143,6 @@ async function loadFile(file) {
     $('#source-details').textContent = 'Feuilles utilisées : ' + result.sheets.join(', ') +
       ' · ' + result.ignored.length + ' feuille(s) écartée(s)' +
       (ignoredNames ? ' (' + ignoredNames + (result.ignored.length > 6 ? ' …' : '') + ')' : '') +
-      ' · ' + (result.historicalRows || 0) + ' ligne(s) historique(s) écartée(s)' +
-      (result.referenceDate ? ' · date la plus récente : ' + result.referenceDate : '') +
       ' · ' + result.duplicateRows.length + ' doublon(s) conservé(s) et signalé(s)' +
       ' · ' + result.warnings.length + ' anomalie(s)' +
       (warningDetails ? ' (' + warningDetails + (result.warnings.length > 5 ? ' …' : '') + ')' : '') + '.';
