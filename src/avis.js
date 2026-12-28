@@ -259,14 +259,20 @@ async function insertLogos(zip, logos) {
         ct.documentElement.appendChild(d);
         zip.file('[Content_Types].xml', ser.serializeToString(ct));
       }
-      // remplace le contenu du signet par l'image (taille native à 96 dpi, comme dans Word)
+      // Logos harmonisés pour l'impression : même cadre maximal, proportions conservées.
+      // Cadre compact de 1,35 × 0,55 pouces, quelle que soit la taille du fichier source.
+      const maxW = 1.35 * 914400;
+      const maxH = 0.55 * 914400;
+      const scale = Math.min(maxW / (logo.w * 9525), maxH / (logo.h * 9525), 1);
+      const logoW = Math.round(logo.w * 9525 * scale);
+      const logoH = Math.round(logo.h * 9525 * scale);
       const id = el.getAttributeNS(W, 'id');
       for (let n = el.nextSibling; n && !(n.localName === 'bookmarkEnd' && n.getAttributeNS(W, 'id') === id);) {
         const next = n.nextSibling;
         if (n.localName === 'r') n.parentNode.removeChild(n);
         n = next;
       }
-      const run = doc.importNode(xml(drawingXml(rid, 100 + Number(m[1]), logo.w * 9525, logo.h * 9525)).documentElement, true);
+      const run = doc.importNode(xml(drawingXml(rid, 100 + Number(m[1]), logoW, logoH)).documentElement, true);
       el.parentNode.insertBefore(run, el.nextSibling);
       changed = true;
     }
