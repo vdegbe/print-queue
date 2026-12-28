@@ -237,27 +237,28 @@ function downloadWorkbook() {
   $('#success').hidden = false;
 }
 
-async function downloadEmmausFiles() {
+async function downloadGroupedFiles() {
   const zip = new JSZip();
-  for (const [department, rows] of Object.entries(state.departmentGroups || {}).sort(([a], [b]) => a.localeCompare(b))) {
+  const bailleur = state.sourceType === 'VALOPHIS' ? 'VALOPHIS' : 'Emmaus_Habitat';
+  for (const [group, rows] of Object.entries(state.groups || {}).sort(([a], [b]) => a.localeCompare(b))) {
     const bytes = XLSX.write(makeWorkbook(rows), { type: 'array', bookType: 'xlsx', compression: true });
-    zip.file('Emmaus_Habitat_' + department + '.xlsx', bytes);
+    zip.file(bailleur + '_' + group + '.xlsx', bytes);
   }
   const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } });
-  const base = state.sourceName.replace(/\.(xlsx|xlsm|xls)$/i, '').replace(/[^a-z0-9_-]+/gi, '_');
-  saveBlob(blob, base + '_fichiers_par_departement.zip');
-  $('#success').textContent = 'Archive téléchargée : un fichier Excel Feuil2 par département.';
+  const base = state.sourceName.replace(/\\.(xlsx|xlsm|xls)$/i, '').replace(/[^a-z0-9_-]+/gi, '_');
+  saveBlob(blob, base + '_fichiers_par_' + (state.groupType === 'AGENCE' ? 'agence' : 'departement') + '.zip');
+  $('#success').textContent = 'Archive téléchargée : un fichier Excel Feuil2 par ' + (state.groupType === 'AGENCE' ? 'agence.' : 'département.');
   $('#success').hidden = false;
 }
 
-function downloadEmmausMaster() {
+function downloadGroupedMaster() {
   const workbook = XLSX.utils.book_new();
-  for (const [department, rows] of Object.entries(state.departmentGroups || {}).sort(([a], [b]) => a.localeCompare(b))) {
-    XLSX.utils.book_append_sheet(workbook, makeOutputSheet(rows), department);
+  for (const [group, rows] of Object.entries(state.groups || {}).sort(([a], [b]) => a.localeCompare(b))) {
+    XLSX.utils.book_append_sheet(workbook, makeOutputSheet(rows), group);
   }
-  const base = state.sourceName.replace(/\.(xlsx|xlsm|xls)$/i, '').replace(/[^a-z0-9_-]+/gi, '_');
-  XLSX.writeFile(workbook, base + '_tous_departements_pour_avis.xlsx', { compression: true });
-  $('#success').textContent = 'Classeur complet téléchargé : importe-le une seule fois dans Avis de passage, puis choisis le département.';
+  const base = state.sourceName.replace(/\\.(xlsx|xlsm|xls)$/i, '').replace(/[^a-z0-9_-]+/gi, '_');
+  XLSX.writeFile(workbook, base + '_toutes_unites_pour_avis.xlsx', { compression: true });
+  $('#success').textContent = 'Classeur complet téléchargé : importe-le une seule fois dans Avis de passage, puis choisis ' + (state.groupType === 'AGENCE' ? 'l’agence' : 'le département') + '.';
   $('#success').hidden = false;
 }
 
