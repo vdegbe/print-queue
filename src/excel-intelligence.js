@@ -63,6 +63,22 @@ export function recognizeHeader(sheet) {
   return best;
 }
 
+function toExcelDate(value) {
+  if (value instanceof Date && !Number.isNaN(value.getTime())) return value;
+  if (typeof value === 'number') {
+    const parsed = XLSX.SSF.parse_date_code(value);
+    return parsed ? new Date(Date.UTC(parsed.y, parsed.m - 1, parsed.d)) : value;
+  }
+  const text = String(value ?? '').trim();
+  let match = text.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})$/);
+  if (match) {
+    const year = Number(match[3].length === 2 ? '20' + match[3] : match[3]);
+    return new Date(Date.UTC(year, Number(match[2]) - 1, Number(match[1])));
+  }
+  match = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (match) return new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  return value;
+}
 function readValue(sheet, row, col) {
   if (!Number.isInteger(col)) return '';
   const cell = sheet[XLSX.utils.encode_cell({ r: row, c: col })];
@@ -143,7 +159,7 @@ export function analyzeWorkbook(workbook, fileName = '') {
       const address = readValue(sheet, r, header.mapping.adresse);
       if (!address) continue;
       const row = {
-        date: current.date,
+        date: toExcelDate(current.date),
         horaire: String(current.horaire ?? '').trim(),
         programme: String(current.programme ?? '').trim(),
         residence: String(current.residence ?? '').trim(),
