@@ -115,10 +115,11 @@ function inferGroup(fileName, sheetName) {
   const sector = sectors.find((v) => new RegExp('\\b' + v + '\\b').test(sheet)) || sectors.find((v) => new RegExp('\\b' + v + '\\b').test(file)) || '';
   const technician = String(sheetName || '').trim();
   const label = [bailleur, agency, department, sector].filter(Boolean).join(' · ') || technician || 'Général';
+  const displayLabel = (agency || department || sector) ? label : [bailleur, technician].filter(Boolean).join(' · ') || 'Général';
   const unitParts = agency ? [agency, department, sector].filter(Boolean) : department ? ['D' + department, sector].filter(Boolean) : sector ? ['SECT', sector] : ['TECH', compactUnit(technician || 'GENERAL')];
   const keyParts = [...(bailleur ? [bailleur] : []), ...unitParts];
   const key = normalize(keyParts.join('_')).replace(/ /g, '_').slice(0, 27) || 'GENERAL';
-  return { key, label, agency, department, sector, technician, bailleur };
+  return { key, label: displayLabel, agency, department, sector, technician, bailleur };
 }
 function groupForRow(base, sheet, rowIndex, header) {
   const value = (field) => String(readValue(sheet, rowIndex, header.mapping[field]) ?? '').trim();
