@@ -128,11 +128,11 @@ function detectAndTransform(workbook, fileName = '') {
   const valophisSheets = workbook.SheetNames.filter((name) => {
     try { locateHeaders(workbook.Sheets[name]); return true; } catch { return false; }
   }).map((name) => {
-    const sheetAgency = norm(name).match(/\\bA\\s*0?(0?[1-9]|10)\\b/);
-    const fileAgency = norm(fileName).match(/\\bA\\s*0?(0?[1-9]|10)\\b/);
-    const raw = sheetAgency?.[1] || fileAgency?.[1];
-    if (!raw) return null;
-    return { name, agency: 'A' + String(Number(raw)).padStart(2, '0') };
+    const sheetAgency = norm(name).match(/A[0-9]{2}/);
+    const fileAgency = norm(fileName).match(/A[0-9]{2}/);
+    const agency = sheetAgency?.[0] || fileAgency?.[0];
+    if (!agency) return null;
+    return { name, agency };
   }).filter(Boolean);
 
   if (valophisSheets.length) {
