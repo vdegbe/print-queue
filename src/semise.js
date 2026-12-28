@@ -41,7 +41,6 @@ function showPreview(rows) {
   $('#result').hidden = false;
   const summary = $('#department-summary');
   if (state.groups) {
-    const isAgency = state.groupType === 'AGENCE';
     const noun = 'Groupe';
     summary.hidden = false;
     summary.textContent = Object.entries(state.groups).sort(([a], [b]) => a.localeCompare(b)).map(([group, info]) => info.label + ' : ' + info.rows.length.toLocaleString('fr-FR') + ' adresses').join(' · ');
@@ -49,7 +48,7 @@ function showPreview(rows) {
     $('#emmaus-downloads').hidden = false;
     $('#download-departments').textContent = '↓ Télécharger les fichiers Excel par ' + 'groupe' + ' (.zip)';
     $('#download-master').textContent = '↓ Télécharger le classeur complet pour créer les avis';
-    $('#emmaus-downloads .footnote').textContent = 'Le classeur complet contient un onglet par ' + (isAgency ? 'agence' : 'département') + '. Dans Avis de passage, importe-le une seule fois, puis sélectionne ' + 'le groupe' + ' à traiter.';
+    $('#emmaus-downloads .footnote').textContent = 'Le classeur complet conserve un onglet par agence, département, secteur ou technicien détecté. Importe-le une seule fois dans Avis de passage, puis sélectionne le groupe à traiter.';
   } else {
     summary.hidden = true;
     $('#download').hidden = false;
@@ -103,8 +102,8 @@ async function downloadGroupedFiles() {
   }
   const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } });
   const base = state.sourceName.replace(/\.(xlsx|xlsm|xls)$/i, '').replace(/[^a-z0-9_-]+/gi, '_');
-  saveBlob(blob, base + '_fichiers_par_' + (state.groupType === 'AGENCE' ? 'agence' : 'departement') + '.zip');
-  $('#success').textContent = 'Archive téléchargée : un fichier Excel Feuil2 par ' + (state.groupType === 'AGENCE' ? 'agence.' : 'département.');
+  saveBlob(blob, base + '_fichiers_par_groupe.zip');
+  $('#success').textContent = 'Archive téléchargée : un fichier Excel au format standard par groupe détecté.';
   $('#success').hidden = false;
 }
 
@@ -115,7 +114,7 @@ function downloadGroupedMaster() {
   }
   const base = state.sourceName.replace(/\.(xlsx|xlsm|xls)$/i, '').replace(/[^a-z0-9_-]+/gi, '_');
   XLSX.writeFile(workbook, base + '_toutes_unites_pour_avis.xlsx', { compression: true });
-  $('#success').textContent = 'Classeur complet téléchargé : importe-le une seule fois dans Avis de passage, puis choisis ' + (state.groupType === 'AGENCE' ? 'l’agence' : 'le département') + '.';
+  $('#success').textContent = 'Classeur complet téléchargé : importe-le une seule fois dans Avis de passage, puis choisis le groupe à traiter.';
   $('#success').hidden = false;
 }
 
