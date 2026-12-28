@@ -60,7 +60,7 @@ export function recognizeHeader(sheet) {
     const requiredCount = REQUIRED.filter((field) => Number.isInteger(mapping[field])).length;
     const completeness = Object.keys(mapping).length;
     const rank = requiredCount * 10 + completeness + total / 20;
-    if (requiredCount >= 2 && (!best || rank > best.rank)) {
+    if (requiredCount === REQUIRED.length && (!best || rank > best.rank)) {
       best = { headerRow: r, mapping, rank, confidence: Math.min(0.99, requiredCount / 3 * 0.55 + completeness / 7 * 0.35 + total / Math.max(1, completeness) * 0.1) };
     }
   }
@@ -74,7 +74,7 @@ function toExcelDate(value) {
     return parsed ? new Date(Date.UTC(parsed.y, parsed.m - 1, parsed.d)) : value;
   }
   const text = String(value ?? '').trim();
-  let match = text.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})$/);
+  let match = text.match(/(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/);
   if (match) {
     const year = Number(match[3].length === 2 ? '20' + match[3] : match[3]);
     return new Date(Date.UTC(year, Number(match[2]) - 1, Number(match[1])));
@@ -110,13 +110,15 @@ function inferGroup(fileName, sheetName) {
   ];
   const detectBailleur = (value) => bailleurs.find(([, aliases]) => aliases.some((alias) => value.includes(alias)))?.[0] || '';
   const bailleur = detectBailleur(sheet) || detectBailleur(file);
-  const agency = agencies(sheet) || agencies(file);
+  const agencyCode = agencies(sheet) || agencies(file);
+  const agencyName = !agencyCode ? (file.match(/\bAGENCE\s+(?:DE\s+)?([A-Z0-9]+)/)?.[1] || '') : '';
+  const agency = agencyCode || (agencyName ? 'AG_' + agencyName : '');
   const department = departments(sheet) || departments(file);
   const sector = sectors.find((v) => new RegExp('\\b' + v + '\\b').test(sheet)) || sectors.find((v) => new RegExp('\\b' + v + '\\b').test(file)) || '';
   const technician = String(sheetName || '').trim();
   const label = [bailleur, agency, department, sector].filter(Boolean).join(' · ') || technician || 'Général';
   const displayLabel = (agency || department || sector) ? label : [bailleur, technician].filter(Boolean).join(' · ') || 'Général';
-  const unitParts = agency ? [agency, department, sector].filter(Boolean) : department ? ['D' + department, sector].filter(Boolean) : sector ? ['SECT', sector] : ['TECH', compactUnit(technician || 'GENERAL')];
+  const unitParts = agency ? [agency, department, sector].filter(Boolean) : (bailleur === 'RLF' && sector) ? ['SECT', sector] : department ? ['D' + department, sector].filter(Boolean) : sector ? ['SECT', sector] : ['TECH', compactUnit(technician || 'GENERAL')];
   const keyParts = [...(bailleur ? [bailleur] : []), ...unitParts];
   const key = normalize(keyParts.join('_')).replace(/ /g, '_').slice(0, 27) || 'GENERAL';
   return { key, label: displayLabel, agency, department, sector, technician, bailleur };
@@ -137,8 +139,11 @@ function groupForRow(base, sheet, rowIndex, header) {
   const parts = [];
   if (base.bailleur) parts.push(base.bailleur);
   if (agency) parts.push(agency);
-  if (department) parts.push('D' + department);
-  if (sector) parts.push('SECT', sector);
+  if (base.bailleur === 'RLF' && sector) parts.push('SECT', sector);
+  else {
+    if (department) parts.push('D' + department);
+    if (sector) parts.push('SECT', sector);
+  }
   if (!agency && !department && !sector) parts.push('TECH', compactUnit(technician || 'GENERAL'));
   const key = normalize(parts.join('_')).replace(/ /g, '_').slice(0, 27) || 'GENERAL';
   const label = [base.bailleur, agency, department, sector].filter(Boolean).join(' · ') || technician || 'Général';
@@ -148,7 +153,7 @@ function groupForRow(base, sheet, rowIndex, header) {
 function isLikelyPlanningSheet(name, header, workbook, sheet) {
   if (!header) return false;
   const n = normalize(name);
-  if (/REPLANIF|A PLANIFIER|DPGF|CONTACTS?|REFERENTIEL|REPARTITION|SYSTEME|CALENDRIER|ARCHIVE/.test(n)) return false;
+  if (/REPLANIF|REPLA COPRO|A PLANIFIER|DPGF|CONTACTS?|REFERENTIEL|REPARTITION|SYSTEME|CALENDRIER|ARCHIVE/.test(n)) return false;
   const range = XLSX.utils.decode_range(sheet['!ref']);
   let addresses = 0, dated = 0;
   for (let r = header.headerRow + 1; r <= Math.min(range.e.r, header.headerRow + 35); r += 1) {
