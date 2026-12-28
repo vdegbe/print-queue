@@ -134,8 +134,16 @@ async function loadFile(file) {
     const label = 'Reconnaissance universelle · ' + result.confidence + '% de confiance';
     $('#file-name').textContent = file.name + ' · ' + label + ' · ' + result.sheets.length + ' feuille(s)';
     $('#file-line').hidden = false;
+    const ignoredNames = result.ignored.slice(0, 6).map((item) => item.sheet + ' : ' + item.reason).join(' · ');
+    const warningDetails = result.warnings.slice(0, 5).map((item) => item.sheet + (item.row ? ' ligne ' + item.row : '') + ' : ' + item.message).join(' · ');
     $('#source-details').textContent = 'Feuilles utilisées : ' + result.sheets.join(', ') +
-      (' · ' + result.ignored.length + ' feuille(s) écartée(s), ' + result.duplicateRows.length + ' doublon(s) signalé(s), ' + result.warnings.length + ' anomalie(s) à vérifier.');
+      ' · ' + result.ignored.length + ' feuille(s) écartée(s)' +
+      (ignoredNames ? ' (' + ignoredNames + (result.ignored.length > 6 ? ' …' : '') + ')' : '') +
+      ' · ' + (result.historicalRows || 0) + ' ligne(s) historique(s) écartée(s)' +
+      (result.referenceDate ? ' · date la plus récente : ' + result.referenceDate : '') +
+      ' · ' + result.duplicateRows.length + ' doublon(s) conservé(s) et signalé(s)' +
+      ' · ' + result.warnings.length + ' anomalie(s)' +
+      (warningDetails ? ' (' + warningDetails + (result.warnings.length > 5 ? ' …' : '') + ')' : '') + '.';
     showPreview(state.rows);
   } catch (error) {
     state.rows = [];
