@@ -87,7 +87,7 @@ function readValue(sheet, row, col) {
 function inferGroup(fileName, sheetName) {
   const file = normalize(fileName);
   const sheet = normalize(sheetName);
-  const agencies = (value) => value.match(/\bA\s?0?[1-9]\b/)?.[0]?.replace(/\s/g, '') || '';
+  const agencies = (value) => value.match(/\bA\s?(?:0[1-9]|10)\b/)?.[0]?.replace(/\s/g, '') || '';
   const departments = (value) => value.match(/\b(75|77|78|91|92|93|94|95|58|60)\b/)?.[1] || '';
   const sectors = ['NORD', 'SUD', 'EST', 'OUEST', 'CENTRE'];
   const bailleurs = [
