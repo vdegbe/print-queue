@@ -131,7 +131,7 @@ function groupForRow(base, sheet, rowIndex, header) {
   const department = rawDepartment.match(/\b\d{2}\b/)?.[0] || base.department;
   const sectorText = rawSector ? normalize(rawSector).replace(/^SECTEUR\s*/, '') : '';
   const sector = sectorText ? sectorText.replace(/\s+/g, '_').slice(0, 10) : base.sector;
-  const agencyText = rawAgency ? normalize(rawAgency).replace(/^AGENCE\s*/, '').replace(/\s+/g, '_').slice(0, 8) : '';
+  const agencyText = rawAgency ? normalize(rawAgency).replace(/^AGENCE(?:\s+DE)?\s*/, '').replace(/\s+/g, '_').slice(0, 8) : '';
   const agency = agencyCode || (agencyText ? 'AG_' + agencyText : base.agency);
   const technician = rawTechnician || base.technician;
   const parts = [];
