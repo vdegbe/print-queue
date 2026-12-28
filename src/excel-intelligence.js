@@ -65,7 +65,8 @@ export function recognizeHeader(sheet) {
 
 function readValue(sheet, row, col) {
   if (!Number.isInteger(col)) return '';
-  return cellText(sheet[XLSX.utils.encode_cell({ r: row, c: col })]);
+  const cell = sheet[XLSX.utils.encode_cell({ r: row, c: col })];
+  return cell ? (cell.v ?? cell.w ?? '') : '';
 }
 function inferGroup(fileName, sheetName) {
   const source = normalize(fileName + ' ' + sheetName);
@@ -77,9 +78,9 @@ function inferGroup(fileName, sheetName) {
   if (agency) parts.push(agency);
   if (department) parts.push(department);
   if (sector) parts.push(sector);
-  if (!parts.length) parts.push(technician || 'GENERAL');
   const label = [agency, department, sector].filter(Boolean).join(' · ') || technician || 'Général';
-  const key = normalize(parts.join('_')).replace(/ /g, '_').slice(0, 27) || 'GENERAL';
+  const keyParts = agency ? [agency, department, sector].filter(Boolean) : department ? ['D' + department, sector].filter(Boolean) : sector ? ['SECT', sector] : ['TECH', technician || 'GENERAL'];
+  const key = normalize(keyParts.join('_')).replace(/ /g, '_').slice(0, 27) || 'GENERAL';
   return { key, label, agency, department, sector, technician };
 }
 
@@ -134,10 +135,10 @@ export function analyzeWorkbook(workbook, fileName = '') {
       if (!address) continue;
       const row = {
         date: current.date,
-        horaire: current.horaire,
-        programme: current.programme,
-        residence: current.residence,
-        commune: current.commune,
+        horaire: String(current.horaire ?? '').trim(),
+        programme: String(current.programme ?? '').trim(),
+        residence: String(current.residence ?? '').trim(),
+        commune: String(current.commune ?? '').trim(),
         desinsectisation: '',
         passage: '',
         adresse: address,
