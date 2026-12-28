@@ -88,6 +88,13 @@ function readValue(sheet, row, col) {
   const cell = sheet[XLSX.utils.encode_cell({ r: row, c: col })];
   return cell ? (cell.v ?? cell.w ?? '') : '';
 }
+function compactUnit(value) {
+  const words = normalize(value).split(' ').filter(Boolean);
+  if (!words.length) return 'GENERAL';
+  if (words.length === 1) return words[0].slice(0, 9);
+  return words[0].slice(0, 4) + '_' + words[words.length - 1].slice(0, 6);
+}
+
 function inferGroup(fileName, sheetName) {
   const file = normalize(fileName);
   const sheet = normalize(sheetName);
@@ -108,7 +115,7 @@ function inferGroup(fileName, sheetName) {
   const sector = sectors.find((v) => new RegExp('\\b' + v + '\\b').test(sheet)) || sectors.find((v) => new RegExp('\\b' + v + '\\b').test(file)) || '';
   const technician = String(sheetName || '').trim();
   const label = [bailleur, agency, department, sector].filter(Boolean).join(' · ') || technician || 'Général';
-  const unitParts = agency ? [agency, department, sector].filter(Boolean) : department ? ['D' + department, sector].filter(Boolean) : sector ? ['SECT', sector] : ['TECH', technician || 'GENERAL'];
+  const unitParts = agency ? [agency, department, sector].filter(Boolean) : department ? ['D' + department, sector].filter(Boolean) : sector ? ['SECT', sector] : ['TECH', compactUnit(technician || 'GENERAL')];
   const keyParts = [...(bailleur ? [bailleur] : []), ...unitParts];
   const key = normalize(keyParts.join('_')).replace(/ /g, '_').slice(0, 27) || 'GENERAL';
   return { key, label, agency, department, sector, technician, bailleur };
@@ -134,7 +141,8 @@ function groupForRow(base, sheet, rowIndex, header) {
   if (!agency && !department && !sector) parts.push('TECH', normalize(technician || 'GENERAL').replace(/ /g, '_').slice(0, 8));
   const key = normalize(parts.join('_')).replace(/ /g, '_').slice(0, 27) || 'GENERAL';
   const label = [base.bailleur, agency, department, sector].filter(Boolean).join(' · ') || technician || 'Général';
-  return { key, label, agency, department, sector, technician, bailleur: base.bailleur };
+  const displayLabel = (agency || department || sector) ? label : [base.bailleur, technician].filter(Boolean).join(' · ') || 'Général';
+  return { key, label: displayLabel, agency, department, sector, technician, bailleur: base.bailleur };
 }
 function isLikelyPlanningSheet(name, header, workbook, sheet) {
   if (!header) return false;
