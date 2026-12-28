@@ -1,7 +1,8 @@
 import * as XLSX from 'xlsx';
+import JSZip from 'jszip';
 
 const $ = (selector) => document.querySelector(selector);
-const state = { rows: [], sourceName: '', sourceSheets: [], sourceType: '' };
+const state = { rows: [], sourceName: '', sourceSheets: [], sourceType: '', departmentGroups: null };
 
 const norm = (value) => String(value ?? '')
   .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
@@ -109,9 +110,16 @@ function detectAndTransform(workbook) {
   });
 
   if (selectedSheets.length) {
-    const rows = selectedSheets.flatMap((name) => transformSheet(workbook.Sheets[name], name));
+    const departmentGroups = {};
+    for (const name of selectedSheets) {
+      const department = norm(name).match(/^(\d{2})\s*-/)?.[1];
+      if (!department) continue;
+      departmentGroups[department] ||= [];
+      departmentGroups[department].push(...transformSheet(workbook.Sheets[name], name));
+    }
+    const rows = Object.values(departmentGroups).flat();
     if (!rows.length) throw new Error('Aucune adresse n’a été trouvée dans les feuilles de techniciens.');
-    return { rows, sheets: selectedSheets, type: 'EMMAUS' };
+    return { rows, sheets: selectedSheets, type: 'EMMAUS', departmentGroups };
   }
 
   // Compatibilité avec les classeurs SEMISE dont la feuille porte un autre nom.
