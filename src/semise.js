@@ -1,7 +1,8 @@
 import * as XLSX from 'xlsx';
+import JSZip from 'jszip';
 
 const $ = (selector) => document.querySelector(selector);
-const state = { rows: [], sourceName: '', sourceSheet: '' };
+const state = { rows: [], sourceName: '', sourceSheets: [], sourceType: '', groups: null, groupType: '' };
 
 const norm = (value) => String(value ?? '')
   .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
@@ -9,10 +10,21 @@ const norm = (value) => String(value ?? '')
 
 const hasValue = (value) => value !== null && value !== undefined && String(value).trim() !== '';
 
+const FIELD_ALIASES = {
+  DATE: ['DATE', 'DATES'],
+  HORAIRE: ['HORAIRE', 'HORAIRES'],
+  PROGRAMME: ['PROGRAMME', 'PROGRAMMES'],
+  RESIDENCE: ['RESIDENCE', 'RESIDENCES'],
+  'ADRESSES IMMEUBLES': ['ADRESSES IMMEUBLES'],
+  COMMUNES: ['COMMUNES']
+};
+const REQUIRED_FIELDS = Object.keys(FIELD_ALIASES);
+
 function locateHeaders(sheet) {
-  const range = XLSX.utils.decode_range(sheet['!ref'] || 'A1:A1');
-  const required = ['DATE', 'HORAIRE', 'PROGRAMME', 'RESIDENCE', 'ADRESSES IMMEUBLES', 'COMMUNES'];
-  const lastRow = Math.min(range.e.r, range.s.r + 40);
+  if (!sheet['!ref']) throw new Error('La feuille est vide.');
+  const range = XLSX.utils.decode_range(sheet['!ref']);
+  const lastRow = Math.min(range.e.r, range.s.r + 60);
+
   for (let r = range.s.r; r <= lastRow; r += 1) {
     const found = {};
     for (let c = range.s.c; c <= range.e.c; c += 1) {
@@ -20,18 +32,20 @@ function locateHeaders(sheet) {
       const label = norm(cell?.w ?? cell?.v);
       if (label) found[label] = c;
     }
+
     const indexes = {};
-    for (const label of required) {
-      const key = Object.keys(found).find((candidate) => candidate === label);
-      if (key !== undefined) indexes[label] = found[key];
+    for (const [field, aliases] of Object.entries(FIELD_ALIASES)) {
+      const match = Object.keys(found).find((candidate) => aliases.includes(candidate));
+      if (match !== undefined) indexes[field] = found[match];
     }
-    if (required.every((label) => Number.isInteger(indexes[label]))) return { headerRow: r, indexes };
+    if (REQUIRED_FIELDS.every((field) => Number.isInteger(indexes[field]))) {
+      return { headerRow: r, indexes };
+    }
   }
-  throw new Error('Je ne trouve pas les colonnes attendues dans la feuille. Il faut au minimum DATE, HORAIRE, PROGRAMME, RESIDENCE, ADRESSES IMMEUBLES et COMMUNES.');
+  throw new Error('Colonnes attendues introuvables : DATE(S), HORAIRE(S), PROGRAMME(S), RESIDENCE(S), ADRESSES IMMEUBLES et COMMUNES.');
 }
 
-function transformSheet(sheet) {
-  if (!sheet['!ref']) throw new Error('La feuille SEMISE est vide.');
+function transformSheet(sheet, sheetName) {
   const { headerRow, indexes } = locateHeaders(sheet);
   const fields = ['DATE', 'HORAIRE', 'PROGRAMME', 'RESIDENCE', 'COMMUNES'];
   const current = Object.fromEntries(fields.map((field) => [field, null]));
@@ -44,13 +58,14 @@ function transformSheet(sheet) {
       const value = cell?.v;
       if (hasValue(value)) current[field] = value;
     }
+
     const addressCell = sheet[XLSX.utils.encode_cell({ r, c: indexes['ADRESSES IMMEUBLES'] })];
-    const address = addressCell?.w ?? addressCell?.v;
+    const address = addressCell?.v ?? addressCell?.w;
     if (!hasValue(address)) continue;
 
-    if (!current.DATE || !current.HORAIRE || !hasValue(current.PROGRAMME) ||
-        !hasValue(current.RESIDENCE) || !hasValue(current.COMMUNES)) {
-      throw new Error('Informations manquantes à la ligne ' + (r + 1) + ' : date, horaire, programme, résidence ou commune.');
+    const missing = fields.filter((field) => !hasValue(current[field]));
+    if (missing.length) {
+      throw new Error('Informations manquantes dans la feuille « ' + sheetName + ' », ligne ' + (r + 1) + ' : ' + missing.join(', ') + '.');
     }
 
     rows.push({
@@ -62,12 +77,85 @@ function transformSheet(sheet) {
       desinsectisation: '',
       passage: '',
       adresse: String(address).trim(),
-      columnJ: 1
+      columnJ: 1,
+      sourceSheet: sheetName
     });
   }
-
-  if (!rows.length) throw new Error('Aucune adresse d’immeuble n’a été trouvée sous les en-têtes.');
   return rows;
+}
+
+function isEmmausTechnicianSheet(name) {
+  const normalized = norm(name);
+  return /^\d{2}\s*-\s*.+/.test(normalized) && !normalized.includes('GENERAL');
+}
+
+function detectAndTransform(workbook, fileName = '') {
+  const semiseName = workbook.SheetNames.find((name) => norm(name) === 'SEMISE');
+  if (semiseName) {
+    const rows = transformSheet(workbook.Sheets[semiseName], semiseName);
+    return { rows, sheets: [semiseName], type: 'SEMISE' };
+  }
+
+  // Emmaüs : seules les feuilles département/technicien actuelles sont retenues.
+  // « 93 - Général » est volontairement exclue car elle reprend les tournées
+  // déjà détaillées dans les feuilles 93 - PITSHOU, 93 - DUAKI et 93 - FABRICE.
+  const selectedSheets = workbook.SheetNames.filter((name) => {
+    if (!isEmmausTechnicianSheet(name)) return false;
+    try {
+      locateHeaders(workbook.Sheets[name]);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+
+  if (selectedSheets.length) {
+    const departmentGroups = {};
+    for (const name of selectedSheets) {
+      const department = norm(name).match(/^(\d{2})\s*-/)?.[1];
+      if (!department) continue;
+      departmentGroups[department] ||= [];
+      departmentGroups[department].push(...transformSheet(workbook.Sheets[name], name));
+    }
+    const rows = Object.values(departmentGroups).flat();
+    if (!rows.length) throw new Error('Aucune adresse n’a été trouvée dans les feuilles de techniciens.');
+    return { rows, sheets: selectedSheets, type: 'EMMAUS', groups: departmentGroups, groupType: 'DEPARTEMENT' };
+  }
+
+  // VALOPHIS : les feuilles de planning sont identifiées par agence (A01 à A10).
+  // Les feuilles annexes (ex. Feuil1 et répartition des techniciens) ne possèdent
+  // pas les six colonnes attendues et sont donc exclues.
+  const valophisSheets = norm(fileName).includes('VALOPHIS') ? workbook.SheetNames.filter((name) => {
+    try { locateHeaders(workbook.Sheets[name]); return true; } catch { return false; }
+  }).map((name) => {
+    const sheetAgency = norm(name).match(/A[0-9]{2}/);
+    const fileAgency = norm(fileName).match(/A[0-9]{2}/);
+    const agency = sheetAgency?.[0] || fileAgency?.[0];
+    if (!agency) return null;
+    return { name, agency };
+  }).filter(Boolean) : [];
+
+  if (valophisSheets.length) {
+    const groups = {};
+    for (const { name, agency } of valophisSheets) {
+      groups[agency] ||= [];
+      groups[agency].push(...transformSheet(workbook.Sheets[name], name));
+    }
+    const rows = Object.values(groups).flat();
+    if (!rows.length) throw new Error('Aucune adresse n’a été trouvée dans les feuilles VALOPHIS.');
+    return { rows, sheets: valophisSheets.map((item) => item.name), type: 'VALOPHIS', groups, groupType: 'AGENCE' };
+  }
+
+  // Compatibilité avec les classeurs SEMISE dont la feuille porte un autre nom.
+  const compatibleName = workbook.SheetNames.find((name) => {
+    try { locateHeaders(workbook.Sheets[name]); return true; } catch { return false; }
+  });
+  if (compatibleName) {
+    const rows = transformSheet(workbook.Sheets[compatibleName], compatibleName);
+    return { rows, sheets: [compatibleName], type: 'EXCEL' };
+  }
+
+  throw new Error('Aucune feuille compatible n’a été trouvée. Vérifie les colonnes du fichier.');
 }
 
 function excelDateLabel(value) {
@@ -94,6 +182,22 @@ function showPreview(rows) {
     <td>${escapeHtml(row.adresse)}</td><td>1</td>
   </tr>`).join('');
   $('#result').hidden = false;
+  const summary = $('#department-summary');
+  if (state.groups) {
+    const isAgency = state.groupType === 'AGENCE';
+    const noun = isAgency ? 'Agence' : 'Département';
+    summary.hidden = false;
+    summary.textContent = Object.entries(state.groups).sort(([a], [b]) => a.localeCompare(b)).map(([group, items]) => noun + ' ' + group + ' : ' + items.length.toLocaleString('fr-FR') + ' adresses').join(' · ');
+    $('#download').hidden = true;
+    $('#emmaus-downloads').hidden = false;
+    $('#download-departments').textContent = '↓ Télécharger les fichiers Excel par ' + (isAgency ? 'agence' : 'département') + ' (.zip)';
+    $('#download-master').textContent = '↓ Télécharger le classeur complet pour créer les avis';
+    $('#emmaus-downloads .footnote').textContent = 'Le classeur complet contient un onglet par ' + (isAgency ? 'agence' : 'département') + '. Dans Avis de passage, importe-le une seule fois, puis sélectionne ' + (isAgency ? 'l’agence' : 'le département') + ' à traiter.';
+  } else {
+    summary.hidden = true;
+    $('#download').hidden = false;
+    $('#emmaus-downloads').hidden = true;
+  }
 }
 
 function escapeHtml(value) {
@@ -102,27 +206,59 @@ function escapeHtml(value) {
   })[char]);
 }
 
-function downloadWorkbook() {
-  const aoa = [[], [], []];
-  for (const row of state.rows) {
-    // Même disposition que Feuil2 : les données commencent en colonne B, ligne 4.
-    aoa.push(['', row.date, row.horaire, row.programme, row.residence, row.commune, '', '', row.adresse, 1]);
-  }
+const OUTPUT_HEADERS = ['', 'Date intervention', 'Créneau Intervention', 'Code programme', 'Résidence - Adresse 1', 'Code postal - communes', 'Type intervention', 'Num Passage', 'Adresse Intervention', 'Nb Impressions'];
+
+function makeOutputSheet(rows) {
+  const aoa = [OUTPUT_HEADERS, [], [], ...rows.map((row) => ['', row.date, row.horaire, row.programme, row.residence, row.commune, '', '', row.adresse, 1])];
   const output = XLSX.utils.aoa_to_sheet(aoa);
-  output['!cols'] = [
-    { wch: 3 }, { wch: 25 }, { wch: 13 }, { wch: 12 }, { wch: 30 },
-    { wch: 34 }, { wch: 22 }, { wch: 17 }, { wch: 42 }, { wch: 11 }
-  ];
-  output['!rows'] = [{ hpt: 6 }, { hpt: 6 }, { hpt: 6 }];
-  for (let r = 4; r <= state.rows.length + 3; r += 1) {
-    const dateCell = output['B' + r];
-    if (dateCell) dateCell.z = '[$-40C]dddd dd mmmm yyyy';
-  }
+  output['!cols'] = [{ wch: 3 }, { wch: 25 }, { wch: 13 }, { wch: 12 }, { wch: 30 }, { wch: 34 }, { wch: 22 }, { wch: 17 }, { wch: 42 }, { wch: 11 }];
+  output['!rows'] = [{ hidden: true, hpt: 1 }, { hpt: 6 }, { hpt: 6 }];
+  for (let r = 4; r <= rows.length + 3; r += 1) { if (output['B' + r]) output['B' + r].z = '[$-40C]dddd dd mmmm yyyy'; }
+  return output;
+}
+
+function makeWorkbook(rows, sheetName = 'Feuil2') {
   const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, output, 'Feuil2');
+  XLSX.utils.book_append_sheet(workbook, makeOutputSheet(rows), sheetName);
+  return workbook;
+}
+
+function saveBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+function downloadWorkbook() {
   const base = state.sourceName.replace(/\.(xlsx|xlsm|xls)$/i, '');
-  XLSX.writeFile(workbook, base + '_transforme.xlsx', { compression: true });
-  $('#success').textContent = 'Téléchargement lancé : ' + base + '_transforme.xlsx';
+  XLSX.writeFile(makeWorkbook(state.rows), base + '_transforme.xlsx', { compression: true });
+  $('#success').textContent = 'Téléchargement du fichier Excel transformé lancé.';
+  $('#success').hidden = false;
+}
+
+async function downloadGroupedFiles() {
+  const zip = new JSZip();
+  const bailleur = state.sourceType === 'VALOPHIS' ? 'VALOPHIS' : 'Emmaus_Habitat';
+  for (const [group, rows] of Object.entries(state.groups || {}).sort(([a], [b]) => a.localeCompare(b))) {
+    const bytes = XLSX.write(makeWorkbook(rows), { type: 'array', bookType: 'xlsx', compression: true });
+    zip.file(bailleur + '_' + group + '.xlsx', bytes);
+  }
+  const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } });
+  const base = state.sourceName.replace(/\.(xlsx|xlsm|xls)$/i, '').replace(/[^a-z0-9_-]+/gi, '_');
+  saveBlob(blob, base + '_fichiers_par_' + (state.groupType === 'AGENCE' ? 'agence' : 'departement') + '.zip');
+  $('#success').textContent = 'Archive téléchargée : un fichier Excel Feuil2 par ' + (state.groupType === 'AGENCE' ? 'agence.' : 'département.');
+  $('#success').hidden = false;
+}
+
+function downloadGroupedMaster() {
+  const workbook = XLSX.utils.book_new();
+  for (const [group, rows] of Object.entries(state.groups || {}).sort(([a], [b]) => a.localeCompare(b))) {
+    XLSX.utils.book_append_sheet(workbook, makeOutputSheet(rows), group);
+  }
+  const base = state.sourceName.replace(/\.(xlsx|xlsm|xls)$/i, '').replace(/[^a-z0-9_-]+/gi, '_');
+  XLSX.writeFile(workbook, base + '_toutes_unites_pour_avis.xlsx', { compression: true });
+  $('#success').textContent = 'Classeur complet téléchargé : importe-le une seule fois dans Avis de passage, puis choisis ' + (state.groupType === 'AGENCE' ? 'l’agence' : 'le département') + '.';
   $('#success').hidden = false;
 }
 
@@ -132,16 +268,18 @@ async function loadFile(file) {
   if (!file) return;
   try {
     const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true, cellText: true });
-    const sheetName = workbook.SheetNames.find((name) => norm(name) === 'SEMISE')
-      || workbook.SheetNames.find((name) => {
-        try { locateHeaders(workbook.Sheets[name]); return true; } catch { return false; }
-      });
-    if (!sheetName) throw new Error('Aucune feuille SEMISE (ou feuille avec les colonnes attendues) n’a été trouvée.');
-    state.rows = transformSheet(workbook.Sheets[sheetName]);
+    const result = detectAndTransform(workbook, file.name);
+    state.rows = result.rows;
     state.sourceName = file.name;
-    state.sourceSheet = sheetName;
-    $('#file-name').textContent = file.name + ' · feuille « ' + sheetName + ' »';
+    state.sourceSheets = result.sheets;
+    state.sourceType = result.type;
+    state.groups = result.groups || null;
+    state.groupType = result.groupType || '';
+    const label = result.type === 'EMMAUS' ? 'Emmaüs Habitat' : result.type;
+    $('#file-name').textContent = file.name + ' · ' + label + ' · ' + result.sheets.length + ' feuille(s)';
     $('#file-line').hidden = false;
+    $('#source-details').textContent = 'Feuilles utilisées : ' + result.sheets.join(', ') +
+      (result.type === 'EMMAUS' ? ' · Feuille « 93 - Général », archives et feuilles de résultats exclues.' : result.type === 'VALOPHIS' ? ' · Feuilles de planning identifiées par agence ; feuilles annexes exclues.' : '');
     showPreview(state.rows);
   } catch (error) {
     state.rows = [];
@@ -152,9 +290,15 @@ async function loadFile(file) {
 
 $('#file-input').addEventListener('change', (event) => loadFile(event.target.files?.[0]));
 $('#download').addEventListener('click', downloadWorkbook);
+$('#download-departments').addEventListener('click', downloadGroupedFiles);
+$('#download-master').addEventListener('click', downloadGroupedMaster);
 $('#reset').addEventListener('click', () => {
   state.rows = [];
   state.sourceName = '';
+  state.sourceSheets = [];
+  state.sourceType = '';
+  state.groups = null;
+  state.groupType = '';
   $('#file-input').value = '';
   $('#file-line').hidden = true;
   $('#result').hidden = true;
