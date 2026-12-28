@@ -66,22 +66,19 @@ function escapeHtml(value) {
   })[char]);
 }
 
-const OUTPUT_HEADERS = ['', 'Date intervention', 'Créneau Intervention', 'Code programme', 'Résidence - Adresse 1', 'Code postal - communes', 'Type intervention', 'Num Passage', 'Adresse Intervention', 'Nb Impressions'];
+const OUTPUT_HEADERS = ['Date intervention', 'Créneau Intervention', 'Code programme', 'Résidence - Adresse 1', 'Code postal - communes', 'Type intervention', 'Num Passage', 'Adresse Intervention', 'Nb Impressions'];
 
 function makeOutputSheet(rows) {
-  const aoa = [OUTPUT_HEADERS, [], [], ...rows.map((row) => ['', row.date, row.horaire, row.programme, row.residence, row.commune, '', '', row.adresse, 1])];
+  const aoa = [OUTPUT_HEADERS, ...rows.map((row) => [row.date, row.horaire, row.programme, row.residence, row.commune, '', '', row.adresse, 1])];
   const output = XLSX.utils.aoa_to_sheet(aoa);
-  // Largeurs confortables et lignes aérées, tout en conservant exactement
-  // l'ordre des colonnes et le positionnement de données attendu par Avis de passage.
+  // Format directement compatible avec l'onglet Données du macro BHP : A:I,
+  // en-têtes en ligne 1 et interventions dès la ligne 2.
   output['!cols'] = [
-    { wch: 4 }, { wch: 34 }, { wch: 19 }, { wch: 18 }, { wch: 40 },
-    { wch: 40 }, { wch: 25 }, { wch: 19 }, { wch: 50 }, { wch: 16 }
+    { wch: 34 }, { wch: 19 }, { wch: 18 }, { wch: 40 }, { wch: 40 },
+    { wch: 25 }, { wch: 19 }, { wch: 50 }, { wch: 16 }
   ];
-  output['!rows'] = [
-    { hidden: true, hpt: 1 }, { hpt: 6 }, { hpt: 6 },
-    ...rows.map(() => ({ hpt: 24 }))
-  ];
-  for (let r = 4; r <= rows.length + 3; r += 1) { if (output['B' + r]) output['B' + r].z = '[$-40C]dddd dd mmmm yyyy'; }
+  output['!rows'] = [{ hpt: 24 }, ...rows.map(() => ({ hpt: 24 }))];
+  for (let r = 2; r <= rows.length + 1; r += 1) { if (output['A' + r]) output['A' + r].z = '[$-40C]dddd dd mmmm yyyy'; }
   return output;
 }
 
