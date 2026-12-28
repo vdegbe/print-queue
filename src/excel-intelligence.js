@@ -96,10 +96,7 @@ function inferGroup(fileName, sheetName) {
 function isLikelyPlanningSheet(name, header, workbook, sheet) {
   if (!header) return false;
   const n = normalize(name);
-  if (/^(FEUIL\s?\d*|CONTACTS?|REFERENTIEL|REPARTITION|SYSTEME|CALENDRIER|DPGF|AVENANT|ARCHIVE)/.test(n)) {
-    // A planning tab named Feuil2 remains valid if its header is truly a planning header.
-    if (!header.mapping.date || !header.mapping.programme || !header.mapping.adresse) return false;
-  }
+  if (/REPLANIF|A PLANIFIER|DPGF|CONTACTS?|REFERENTIEL|REPARTITION|SYSTEME|CALENDRIER|AVENANT|ARCHIVE/.test(n)) return false;
   const range = XLSX.utils.decode_range(sheet['!ref']);
   let addresses = 0, dated = 0;
   for (let r = header.headerRow + 1; r <= Math.min(range.e.r, header.headerRow + 35); r += 1) {
@@ -108,7 +105,6 @@ function isLikelyPlanningSheet(name, header, workbook, sheet) {
   }
   return addresses > 0 && (dated > 0 || !Number.isInteger(header.mapping.date));
 }
-
 export function analyzeWorkbook(workbook, fileName = '') {
   const normalizedFile = normalize(fileName);
   if (/TABLEAU DES REPLANIFICATIONS|TABLEAU RESIDENCES A PLANIFIER/.test(normalizedFile)) {
