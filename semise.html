@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#101b2c" />
+  <title>Transformation SEMISE — Avis de passage</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./src/semise.css" />
+</head>
+<body>
+  <main class="shell">
+    <header class="top">
+      <a class="back" href="./">← Avis de passage</a>
+      <span class="eyebrow">OUTIL DE PRÉPARATION EXCEL</span>
+      <h1>Transformation <em>SEMISE</em></h1>
+      <p class="intro">Importe le planning SEMISE. Les lignes sont réorganisées automatiquement dans le format de Feuil2, puis tu télécharges le nouveau fichier pour le compléter manuellement.</p>
+    </header>
+
+    <section class="panel">
+      <div class="step"><span>01</span><div><h2>Importer le planning</h2><p>Choisis le fichier Excel qui contient la feuille SEMISE.</p></div></div>
+      <label class="drop" id="drop-zone" for="file-input">
+        <span class="file-icon">XLSX</span>
+        <strong>Dépose ton fichier ici</strong>
+        <span>ou clique pour parcourir ton ordinateur</span>
+        <small>Fichiers .xlsx, .xlsm ou .xls</small>
+        <input id="file-input" type="file" accept=".xlsx,.xlsm,.xls" />
+      </label>
+      <div class="file-line" id="file-line" hidden><span class="file-name" id="file-name"></span><button class="text-btn" id="reset" type="button">Changer de fichier</button></div>
+      <div class="error" id="error" role="alert" hidden></div>
+    </section>
+
+    <section class="panel result" id="result" hidden>
+      <div class="step"><span>02</span><div><h2>Vérifier la transformation</h2><p>Les deux colonnes à compléter resteront vides dans le fichier téléchargé.</p></div></div>
+      <div class="stats">
+        <div><strong id="row-count">0</strong><span>lignes générées</span></div>
+        <div><strong id="address-count">0</strong><span>adresses reprises</span></div>
+        <div><strong>2</strong><span>colonnes laissées vides</span></div>
+      </div>
+      <div class="rules">
+        <span class="rule"><b>Conservé</b> Date · Horaire · Programme · Résidence · Commune · Adresse</span>
+        <span class="rule blank"><b>À compléter</b> DÉSINSECTISATION · 1er passage</span>
+        <span class="rule"><b>Exclu</b> GARDIENS</span>
+      </div>
+      <div class="preview-head"><strong>Aperçu des premières lignes</strong><span>Les colonnes sont dans l'ordre de Feuil2.</span></div>
+      <div class="table-wrap"><table><thead><tr><th>Date</th><th>Horaire</th><th>Programme</th><th>Résidence</th><th>Commune</th><th>DÉSINSECTISATION</th><th>1er passage</th><th>Adresse</th><th>Col. J</th></tr></thead><tbody id="preview-body"></tbody></table></div>
+      <button class="download" id="download" type="button"><span>↓</span>Télécharger le fichier Excel transformé</button>
+      <p class="footnote">Le fichier original n'est jamais modifié. Le nouveau fichier est créé séparément.</p>
+      <div class="success" id="success" hidden></div>
+    </section>
+    <footer>AVIS DE PASSAGE <span>·</span> MODULE SEMISE EN TEST</footer>
+  </main>
+  <script type="module" src="./src/semise.js"></script>
+</body>
+</html>
