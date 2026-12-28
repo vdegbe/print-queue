@@ -71,15 +71,27 @@ function readValue(sheet, row, col) {
 function inferGroup(fileName, sheetName) {
   const file = normalize(fileName);
   const sheet = normalize(sheetName);
-  const agency = (sheet.match(/\bA\s?0?[1-9]\b/)?.[0] || file.match(/\bA\s?0?[1-9]\b/)?.[0] || '').replace(/\s/g, '');
-  const department = sheet.match(/\b(75|77|78|91|92|93|94|95|58|60)\b/)?.[1] || file.match(/\b(75|77|78|91|92|93|94|95|58|60)\b/)?.[1] || '';
+  const agencies = (value) => value.match(/\bA\s?0?[1-9]\b/)?.[0]?.replace(/\s/g, '') || '';
+  const departments = (value) => value.match(/\b(75|77|78|91|92|93|94|95|58|60)\b/)?.[1] || '';
   const sectors = ['NORD', 'SUD', 'EST', 'OUEST', 'CENTRE'];
+  const bailleurs = [
+    ['OPH_DRANCY', ['OPH DRANCY', 'DRANCY']], ['1001VIES', ['1001 VIES', '1001VIES']],
+    ['EMMAUS', ['EMMAUS']], ['HENEO', ['HENEO']], ['IRP', ['IRP']],
+    ['MVH', ['MVH']], ['RIVP', ['RIVP']], ['RLF', ['RLF']],
+    ['SEMISE', ['SEMISE']], ['SEQENS', ['SEQENS']], ['SSDH', ['SSDH']],
+    ['TMH', ['TMH']], ['VALOPHIS', ['VALOPHIS']], ['BBN', ['BBN']], ['BHP', ['BHP']]
+  ];
+  const detectBailleur = (value) => bailleurs.find(([, aliases]) => aliases.some((alias) => value.includes(alias)))?.[0] || '';
+  const bailleur = detectBailleur(sheet) || detectBailleur(file);
+  const agency = agencies(sheet) || agencies(file);
+  const department = departments(sheet) || departments(file);
   const sector = sectors.find((v) => new RegExp('\\b' + v + '\\b').test(sheet)) || sectors.find((v) => new RegExp('\\b' + v + '\\b').test(file)) || '';
   const technician = String(sheetName || '').trim();
-  const label = [agency, department, sector].filter(Boolean).join(' · ') || technician || 'Général';
-  const keyParts = agency ? [agency, department, sector].filter(Boolean) : department ? ['D' + department, sector].filter(Boolean) : sector ? ['SECT', sector] : ['TECH', technician || 'GENERAL'];
+  const label = [bailleur, agency, department, sector].filter(Boolean).join(' · ') || technician || 'Général';
+  const unitParts = agency ? [agency, department, sector].filter(Boolean) : department ? ['D' + department, sector].filter(Boolean) : sector ? ['SECT', sector] : ['TECH', technician || 'GENERAL'];
+  const keyParts = [...(bailleur ? [bailleur] : []), ...unitParts];
   const key = normalize(keyParts.join('_')).replace(/ /g, '_').slice(0, 27) || 'GENERAL';
-  return { key, label, agency, department, sector, technician };
+  return { key, label, agency, department, sector, technician, bailleur };
 }
 function isLikelyPlanningSheet(name, header, workbook, sheet) {
   if (!header) return false;
@@ -98,6 +110,10 @@ function isLikelyPlanningSheet(name, header, workbook, sheet) {
 }
 
 export function analyzeWorkbook(workbook, fileName = '') {
+  const normalizedFile = normalize(fileName);
+  if (/TABLEAU DES REPLANIFICATIONS|TABLEAU RESIDENCES A PLANIFIER/.test(normalizedFile)) {
+    throw new Error('Ce classeur est un tableau de replanification ou de résidences à planifier, pas un planning d’interventions directement transformable.');
+  }
   const accepted = [];
   const ignored = [];
   for (const sheetName of workbook.SheetNames) {
