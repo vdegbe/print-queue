@@ -121,20 +121,21 @@ function groupForRow(base, sheet, rowIndex, header) {
   const rawTechnician = value('technicien');
   const agencyCode = rawAgency.match(/\bA\s?(?:0[1-9]|10)\b/)?.[0]?.replace(/\s/g, '') || '';
   const department = rawDepartment.match(/\b\d{2}\b/)?.[0] || base.department;
-  const sector = rawSector ? normalize(rawSector).replace(/\s+/g, '_') : base.sector;
-  const agency = agencyCode || (rawAgency ? 'AG_' + normalize(rawAgency).replace(/\s+/g, '_') : base.agency);
+  const sectorText = rawSector ? normalize(rawSector).replace(/^SECTEUR\s*/, '') : '';
+  const sector = sectorText ? sectorText.replace(/\s+/g, '_').slice(0, 10) : base.sector;
+  const agencyText = rawAgency ? normalize(rawAgency).replace(/^AGENCE\s*/, '').replace(/\s+/g, '_').slice(0, 8) : '';
+  const agency = agencyCode || (agencyText ? 'AG_' + agencyText : base.agency);
   const technician = rawTechnician || base.technician;
   const parts = [];
   if (base.bailleur) parts.push(base.bailleur);
   if (agency) parts.push(agency);
   if (department) parts.push('D' + department);
   if (sector) parts.push('SECT', sector);
-  if (!agency && !department && !sector) parts.push('TECH', technician || 'GENERAL');
+  if (!agency && !department && !sector) parts.push('TECH', normalize(technician || 'GENERAL').replace(/ /g, '_').slice(0, 8));
   const key = normalize(parts.join('_')).replace(/ /g, '_').slice(0, 27) || 'GENERAL';
   const label = [base.bailleur, agency, department, sector].filter(Boolean).join(' · ') || technician || 'Général';
   return { key, label, agency, department, sector, technician, bailleur: base.bailleur };
 }
-
 function isLikelyPlanningSheet(name, header, workbook, sheet) {
   if (!header) return false;
   const n = normalize(name);
