@@ -71,8 +71,16 @@ const OUTPUT_HEADERS = ['', 'Date intervention', 'Créneau Intervention', 'Code 
 function makeOutputSheet(rows) {
   const aoa = [OUTPUT_HEADERS, [], [], ...rows.map((row) => ['', row.date, row.horaire, row.programme, row.residence, row.commune, '', '', row.adresse, 1])];
   const output = XLSX.utils.aoa_to_sheet(aoa);
-  output['!cols'] = [{ wch: 3 }, { wch: 25 }, { wch: 13 }, { wch: 12 }, { wch: 30 }, { wch: 34 }, { wch: 22 }, { wch: 17 }, { wch: 42 }, { wch: 11 }];
-  output['!rows'] = [{ hidden: true, hpt: 1 }, { hpt: 6 }, { hpt: 6 }];
+  // Largeurs confortables et lignes aérées, tout en conservant exactement
+  // l'ordre des colonnes et le positionnement de données attendu par Avis de passage.
+  output['!cols'] = [
+    { wch: 4 }, { wch: 34 }, { wch: 19 }, { wch: 18 }, { wch: 40 },
+    { wch: 40 }, { wch: 25 }, { wch: 19 }, { wch: 50 }, { wch: 16 }
+  ];
+  output['!rows'] = [
+    { hidden: true, hpt: 1 }, { hpt: 6 }, { hpt: 6 },
+    ...rows.map(() => ({ hpt: 24 }))
+  ];
   for (let r = 4; r <= rows.length + 3; r += 1) { if (output['B' + r]) output['B' + r].z = '[$-40C]dddd dd mmmm yyyy'; }
   return output;
 }
