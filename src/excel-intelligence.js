@@ -71,10 +71,10 @@ function readValue(sheet, row, col) {
 function inferGroup(fileName, sheetName) {
   const file = normalize(fileName);
   const sheet = normalize(sheetName);
-  const agency = (sheet.match(/\\bA\\s?0?[1-9]\\b/)?.[0] || file.match(/\\bA\\s?0?[1-9]\\b/)?.[0] || '').replace(/\\s/g, '');
-  const department = sheet.match(/\\b(75|77|78|91|92|93|94|95|58|60)\\b/)?.[1] || file.match(/\\b(75|77|78|91|92|93|94|95|58|60)\\b/)?.[1] || '';
+  const agency = (sheet.match(/\bA\s?0?[1-9]\b/)?.[0] || file.match(/\bA\s?0?[1-9]\b/)?.[0] || '').replace(/\s/g, '');
+  const department = sheet.match(/\b(75|77|78|91|92|93|94|95|58|60)\b/)?.[1] || file.match(/\b(75|77|78|91|92|93|94|95|58|60)\b/)?.[1] || '';
   const sectors = ['NORD', 'SUD', 'EST', 'OUEST', 'CENTRE'];
-  const sector = sectors.find((v) => new RegExp('\\\\b' + v + '\\\\b').test(sheet)) || sectors.find((v) => new RegExp('\\\\b' + v + '\\\\b').test(file)) || '';
+  const sector = sectors.find((v) => new RegExp('\\b' + v + '\\b').test(sheet)) || sectors.find((v) => new RegExp('\\b' + v + '\\b').test(file)) || '';
   const technician = String(sheetName || '').trim();
   const label = [agency, department, sector].filter(Boolean).join(' · ') || technician || 'Général';
   const keyParts = agency ? [agency, department, sector].filter(Boolean) : department ? ['D' + department, sector].filter(Boolean) : sector ? ['SECT', sector] : ['TECH', technician || 'GENERAL'];
