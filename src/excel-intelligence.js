@@ -183,11 +183,8 @@ export function analyzeWorkbook(workbook, fileName = '') {
         continue;
       }
       const signature = [row.date, row.horaire, row.programme, row.adresse, row.commune].map(normalize).join('|');
-      if (seen.has(signature)) {
-        duplicateRows.push({ sheet: sheetName, row: r + 1, address });
-        continue;
-      }
-      seen.add(signature);
+      if (seen.has(signature)) duplicateRows.push({ sheet: sheetName, row: r + 1, address });
+      else seen.add(signature);
       rows.push(row);
       groups[group.key] ||= { label: group.label, rows: [] };
       groups[group.key].rows.push(row);
