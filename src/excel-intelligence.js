@@ -166,23 +166,6 @@ function isLikelyPlanningSheet(name, header, workbook, sheet) {
   }
   return addresses > 0 && (dated > 0 || !Number.isInteger(header.mapping.date));
 }
-function latestPlanningDate(items) {
-  let latest = null;
-  for (const item of items) {
-    const { sheet, header } = item;
-    const range = XLSX.utils.decode_range(sheet['!ref']);
-    let currentDate = '';
-    for (let r = header.headerRow + 1; r <= range.e.r; r += 1) {
-      const value = readValue(sheet, r, header.mapping.date);
-      if (value !== '' && value !== null && value !== undefined) currentDate = value;
-      if (!readValue(sheet, r, header.mapping.adresse)) continue;
-      const parsed = toExcelDate(currentDate);
-      if (parsed instanceof Date && !Number.isNaN(parsed.getTime()) && (!latest || parsed > latest)) latest = parsed;
-    }
-  }
-  return latest;
-}
-
 export function analyzeWorkbook(workbook, fileName = '') {
   const normalizedFile = normalize(fileName);
   if (/TABLEAU DES REPLANIFICATIONS|TABLEAU RESIDENCES A PLANIFIER/.test(normalizedFile)) {
@@ -203,12 +186,9 @@ export function analyzeWorkbook(workbook, fileName = '') {
     throw new Error('Aucune feuille de planning reconnue. Vérifie que le classeur contient les dates, programmes et adresses des interventions.');
   }
 
-  const referenceDate = latestPlanningDate(accepted);
-  const historicalCutoff = referenceDate ? referenceDate.getTime() - 730 * 24 * 60 * 60 * 1000 : null;
   const rows = [];
   const groups = {};
   const usedSheets = [];
-  const historicalBySheet = {};
   const seen = new Set();
   const duplicateRows = [];
   const warnings = [];
@@ -225,10 +205,6 @@ export function analyzeWorkbook(workbook, fileName = '') {
       const address = readValue(sheet, r, header.mapping.adresse);
       if (!address) continue;
       const parsedDate = toExcelDate(current.date);
-      if (historicalCutoff && parsedDate instanceof Date && parsedDate.getTime() < historicalCutoff) {
-        historicalBySheet[sheetName] = (historicalBySheet[sheetName] || 0) + 1;
-        continue;
-      }
       const rowGroup = groupForRow(group, sheet, r, header);
       const row = {
         date: parsedDate,
@@ -251,8 +227,7 @@ export function analyzeWorkbook(workbook, fileName = '') {
       };
       const missing = ['date', 'programme', 'adresse'].filter((field) => !row[field]);
       if (missing.length) {
-        warnings.push({ sheet: sheetName, row: r + 1, message: 'Champs essentiels manquants : ' + missing.join(', ') });
-        continue;
+        warnings.push({ sheet: sheetName, row: r + 1, message: 'Champs essentiels manquants : ' + missing.join(', ') + '. Ligne conservée dans le fichier standardisé.' });
       }
       const signature = [row.date, row.horaire, row.programme, row.adresse, row.commune].map(normalize).join('|');
       if (seen.has(signature)) duplicateRows.push({ sheet: sheetName, row: r + 1, address });
@@ -263,11 +238,7 @@ export function analyzeWorkbook(workbook, fileName = '') {
       sheetRows += 1;
     }
     if (sheetRows) usedSheets.push(sheetName);
-    else if (!historicalBySheet[sheetName]) ignored.push({ sheet: sheetName, reason: 'Aucune ligne exploitable après analyse.' });
-  }
-  for (const [sheet, count] of Object.entries(historicalBySheet)) {
-    warnings.push({ sheet, row: null, message: count + ' ligne(s) écartée(s) car datée(s) de plus de deux ans avant la date la plus récente du classeur.' });
-    if (!usedSheets.includes(sheet)) ignored.push({ sheet, reason: count + ' ligne(s) historique(s) écartée(s) (plus de deux ans).' });
+    else ignored.push({ sheet: sheetName, reason: 'Aucune adresse d’intervention détectée après analyse.' });
   }
   if (!rows.length) throw new Error('Aucune intervention exploitable n’a été trouvée dans le classeur.');
   const averageConfidence = accepted.reduce((sum, item) => sum + item.header.confidence, 0) / accepted.length;
@@ -278,8 +249,6 @@ export function analyzeWorkbook(workbook, fileName = '') {
     ignored,
     duplicateRows,
     warnings,
-    historicalRows: Object.values(historicalBySheet).reduce((sum, count) => sum + count, 0),
-    referenceDate: referenceDate ? referenceDate.toISOString().slice(0, 10) : null,
     confidence: Math.round(averageConfidence * 100),
     type: 'UNIVERSEL',
     groupType: 'UNITE'
