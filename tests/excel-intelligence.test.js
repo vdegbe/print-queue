@@ -19,7 +19,7 @@ function workbook(entries) {
   return wb;
 }
 
-test('reconnaît les colonnes déplacées, A10 et les secteurs, filtre les lignes historiques et conserve les doublons', () => {
+test('reconnaît les colonnes déplacées, A10 et les secteurs, conserve les dates anciennes et les doublons', () => {
   const recent = new Date(Date.UTC(2026, 2, 10));
   const sourceRow = [recent, 'MATIN', '4315', 'Résidence A', '1 rue du Test', '94290 VILLENEUVE', 'A10', 'NORD'];
   const secondAddress = [null, null, null, null, '2 rue du Test', null, null, null];
@@ -31,10 +31,10 @@ test('reconnaît les colonnes déplacées, A10 et les secteurs, filtre les ligne
 
   const result = analyzeWorkbook(wb, 'Planning VALOPHIS.xlsx');
 
-  assert.equal(result.rows.length, 3);
-  assert.equal(result.historicalRows, 1);
+  assert.equal(result.rows.length, 4);
   assert.equal(result.duplicateRows.length, 1);
-  assert.equal(result.groups.VALOPHIS_A10_SECT_NORD.rows.length, 3);
+  assert.equal(result.groups.VALOPHIS_A10_SECT_NORD.rows.length, 4);
+  assert.ok(result.rows.some((row) => row.adresse === '3 rue du Test' && row.date instanceof Date && row.date.getUTCFullYear() === 2021));
   assert.ok(result.rows.every((row) => row.date instanceof Date));
 });
 
