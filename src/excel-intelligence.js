@@ -89,10 +89,11 @@ function readValue(sheet, row, col) {
   return cell ? (cell.v ?? cell.w ?? '') : '';
 }
 function compactUnit(value) {
-  const words = normalize(value).split(' ').filter(Boolean);
-  if (!words.length) return 'GENERAL';
-  if (words.length === 1) return words[0].slice(0, 9);
-  return words[0].slice(0, 4) + '_' + words[words.length - 1].slice(0, 6);
+  const normalized = normalize(value).replace(/\\s+/g, '_').replace(/[^A-Z0-9_]/g, '') || 'GENERAL';
+  let hash = 2166136261;
+  for (let i = 0; i < normalized.length; i += 1) hash = Math.imul(hash ^ normalized.charCodeAt(i), 16777619);
+  const suffix = (hash >>> 0).toString(36).toUpperCase().slice(0, 4);
+  return normalized.slice(0, 10) + '_' + suffix;
 }
 
 function inferGroup(fileName, sheetName) {
