@@ -19,11 +19,11 @@
       </nav>
       <span class="eyebrow">OUTIL DE PRÉPARATION EXCEL</span>
       <h1>Transformation <em>Excel</em></h1>
-      <p class="intro">Importe le planning d’un bailleur. Print Queue reconnaît les feuilles compatibles, réorganise les adresses dans le format de Feuil2, puis crée un nouveau fichier Excel à télécharger.</p>
+      <p class="intro">Importe un planning Excel de n’importe quel bailleur. Le moteur analyse les feuilles, reconnaît les colonnes et conserve les regroupements par agence, département, secteur ou technicien.</p>
     </header>
 
     <section class="panel">
-      <div class="step"><span>01</span><div><h2>Importer le planning</h2><p>SEMISE, Emmaüs Habitat ou VALOPHIS : sélectionne le classeur Excel d’origine.</p></div></div>
+      <div class="step"><span>01</span><div><h2>Importer le planning</h2><p>Sélectionne le classeur Excel d’origine, quel que soit le bailleur ou la présentation.</p></div></div>
       <label class="drop" id="drop-zone" for="file-input">
         <span class="file-icon">XLSX</span>
         <strong>Dépose ton fichier ici</strong>
@@ -37,7 +37,7 @@
     </section>
 
     <section class="panel result" id="result" hidden>
-      <div class="step"><span>02</span><div><h2>Vérifier la transformation</h2><p>Le fichier final reprend la structure de Feuil2 de SEMISE, quel que soit le bailleur traité.</p></div></div>
+      <div class="step"><span>02</span><div><h2>Vérifier la transformation</h2><p>Les informations reconnues sont normalisées dans le format commun attendu par Avis de passage.</p></div></div>
       <div class="stats">
         <div><strong id="row-count">0</strong><span>lignes générées</span></div>
         <div><strong id="address-count">0</strong><span>adresses reprises</span></div>
@@ -55,7 +55,7 @@
       <div id="emmaus-downloads" hidden>
         <button class="download" id="download-departments" type="button"><span>↓</span>Télécharger les fichiers Excel par département (.zip)</button>
         <button class="download secondary-download" id="download-master" type="button"><span>↓</span>Télécharger le classeur complet pour créer les avis</button>
-        <p class="footnote">Le classeur complet contient un onglet par unité (département ou agence). Dans Avis de passage, importe-le une seule fois, puis sélectionne l’unité à traiter.</p>
+        <p class="footnote">Le classeur complet conserve un onglet par groupe détecté (agence, département, secteur ou technicien). Dans Avis de passage, importe-le une seule fois, puis sélectionne le groupe à traiter.</p>
       </div>
       <p class="footnote">Le fichier original n'est jamais modifié. Le nouveau fichier est créé séparément.</p>
       <div class="success" id="success" hidden></div>
