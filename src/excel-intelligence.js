@@ -195,12 +195,12 @@ function splitAddressByHousing(address, maxPerLine = 4) {
   const match = text.match(listPattern);
   if (!match) return [text];
 
-  const units = match[1].split(/\\s*[,;-]\\s*/).filter(Boolean);
+  const units = match[1].split(/\s*[,;-]\s*/).filter(Boolean);
   let street = match[2].trim();
 
   // Pour une liste de bâtiments suivie d'une rue, conserver le numéro
   // de voirie capturé à la fin de la liste.
-  const streetType = /^(?:AV(?:ENUE)?|RUE|BD|BOULEVARD|CHEMIN|IMPASSE|ALLEE|PLACE|ROUTE|SQUARE|QUAI|PASSAGE|SENTE|VOIE|RESIDENCE|RÉSIDENCE)\\b/i;
+  const streetType = /^(?:AV(?:ENUE)?|RUE|BD|BOULEVARD|CHEMIN|IMPASSE|ALLEE|PLACE|ROUTE|SQUARE|QUAI|PASSAGE|SENTE|VOIE|RESIDENCE|RÉSIDENCE)\b/i;
   if (/^B[ÂA]T(?:IMENT)?\\b/i.test(units[0]) &&
       units.length > maxPerLine &&
       /^\\d+$/.test(units[units.length - 1]) &&
