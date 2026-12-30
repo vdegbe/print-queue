@@ -193,7 +193,7 @@ function splitAddressByHousing(address, maxPerLine = 4) {
   const pattern = new RegExp('^\\s*(' + unit + '(?:\\s*[,;-]\\s*' + unit + '){4,})\\s+(.+?)\\s*$', 'i');
   const match = text.match(pattern);
   if (!match) return [text];
-  const units = match[1].split(/\\s*[,;-]\\s*/).filter(Boolean);
+  const units = match[1].split(/\s*[,;-]\s*/).filter(Boolean);
   const street = match[2].trim();
   if (units.length <= maxPerLine || !street) return [text];
   const chunks = [];
