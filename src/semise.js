@@ -27,7 +27,11 @@ function excelDateLabel(value) {
     }
   }
   if (!(date instanceof Date) || Number.isNaN(date.getTime())) return String(value ?? '');
-  return new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' }).format(date);
+  // XLSX peut fournir une Date à minuit local, stockée en UTC la veille.
+  // Utiliser les composantes locales évite d'afficher J-1 dans l'aperçu.
+  const day = String(date.getDate()).padStart(2, '0');
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  return `${day}/${month}/${date.getFullYear()}`;
 }
 
 function showPreview(rows) {
