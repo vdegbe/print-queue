@@ -193,7 +193,7 @@ function splitAddressByHousing(address, maxPerLine = 4) {
 
   // Plage explicite : « 1 à 37 RUE ... ».
   const rangeMatch = text.match(/^\s*(\d+)\s*(?:à|a)\s*(\d+)\s+(.+?)\s*$/i);
-  if (rangeMatch && streetType.test(rangeMatch[3])) {
+  if (rangeMatch && rangeMatch[3].trim()) {
     const first = Number(rangeMatch[1]), last = Number(rangeMatch[2]);
     if (last >= first && last - first < 500) {
       const units = Array.from({ length: last - first + 1 }, (_, i) => String(first + i));
