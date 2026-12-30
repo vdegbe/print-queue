@@ -186,21 +186,25 @@ function isLikelyPlanningSheet(name, header, workbook, sheet) {
 }
 function splitAddressByHousing(address, maxPerLine = 4) {
   const text = String(address ?? '').trim();
-  // Accepte les identifiants numériques, alphanumériques et bâtiments.
-  // Une liste de logements doit être au début de l'adresse.
+  if (!text) return [''];
+
+  // Découpe les listes explicites de logements (numéros ou bâtiments).
+  // Les séparateurs sont analysés sans dépendre d'un nom de bailleur.
   const unit = '(?:B[ÂA]T(?:IMENT)?\\s*\\d+[A-Z]?|\\d+[A-Z]?)';
-  const pattern = new RegExp('^\\s*(' + unit + '(?:\\s*[,;-]\\s*' + unit + '){4,})\\s+(.+?)\\s*$', 'i');
-  const match = text.match(pattern);
+  const listPattern = new RegExp('^\\s*(' + unit + '(?:\\s*[,;-]\\s*' + unit + '){4,})\\s+(.+?)\\s*$', 'i');
+  const match = text.match(listPattern);
   if (!match) return [text];
 
   const units = match[1].split(/\\s*[,;-]\\s*/).filter(Boolean);
   let street = match[2].trim();
 
-  // Le tiret séparant une liste de bâtiments de la rue peut faire
-  // capturer le numéro de voirie comme un logement supplémentaire.
-  // Si le suffixe commence par un type de voie, restitue ce numéro à l'adresse.
+  // Pour une liste de bâtiments suivie d'une rue, conserver le numéro
+  // de voirie capturé à la fin de la liste.
   const streetType = /^(?:AV(?:ENUE)?|RUE|BD|BOULEVARD|CHEMIN|IMPASSE|ALLEE|PLACE|ROUTE|SQUARE|QUAI|PASSAGE|SENTE|VOIE|RESIDENCE|RÉSIDENCE)\\b/i;
-  if (/^B[ÂA]T(?:IMENT)?\\b/i.test(units[0]) && units.length > maxPerLine && /^\\d+$/.test(units[units.length - 1]) && streetType.test(street)) {
+  if (/^B[ÂA]T(?:IMENT)?\\b/i.test(units[0]) &&
+      units.length > maxPerLine &&
+      /^\\d+$/.test(units[units.length - 1]) &&
+      streetType.test(street)) {
     street = units.pop() + ' ' + street;
   }
 
