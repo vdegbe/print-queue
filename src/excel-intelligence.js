@@ -217,13 +217,15 @@ export function analyzeWorkbook(workbook, fileName = '') {
   const currentYear = datedSheets.reduce((max, item) => item.latestYear === null ? max : Math.max(max ?? item.latestYear, item.latestYear), null);
   if (currentYear !== null) {
     for (const item of datedSheets) {
-      if (item.latestYear !== null && item.latestYear < currentYear) {
-        ignored.push({ sheet: item.sheetName, reason: 'Planning historique écarté : année ' + item.latestYear + ' ; année la plus récente du classeur : ' + currentYear + '.' });
+      if (item.latestYear !== currentYear) {
+        ignored.push({ sheet: item.sheetName, reason: item.latestYear === null
+          ? 'Feuille sans dates d’intervention exploitables, écartée du planning courant.'
+          : 'Planning historique écarté : année ' + item.latestYear + ' ; année la plus récente du classeur : ' + currentYear + '.' });
       }
     }
     for (let i = accepted.length - 1; i >= 0; i -= 1) {
       const year = datedSheets[i].latestYear;
-      if (year !== null && year < currentYear) accepted.splice(i, 1);
+      if (year !== currentYear) accepted.splice(i, 1);
     }
   }
 
