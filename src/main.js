@@ -7,7 +7,7 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const uid = () => Math.random().toString(36).slice(2, 10);
 
-const S = { profiles: [], profile: null, wb: null, file: null, sheet: '', data: null, headers: [], rows: [], selected: new Set(), active: null, busy: false };
+const S = { profiles: [], profile: null, wb: null, file: null, sheet: '', data: null, headers: [], rows: [], selected: new Set(), active: null, busy: false, departmentWorkbook: false, groupLabel: '' };
 const prepared = new Map();
 
 /* ================= Bailleurs ================= */
@@ -132,8 +132,11 @@ async function importFile(file) {
   } catch (err) { showStatus('Fichier illisible : ' + err.message); return; }
   S.file = file;
   const names = S.wb.SheetNames.filter((n) => S.wb.Sheets[n]['!ref']);
-  S.sheet = names.find((n) => norm(n) === 'DONNEES') || names[0] || '';
-  $('#x-sheet').innerHTML = names.map((n) => `<option ${n === S.sheet ? 'selected' : ''}>${esc(n)}</option>`).join('');
+  S.departmentWorkbook = names.length > 0 && names.every((n) => /^(?:(?:[A-Z0-9]+)_)*(?:A(?:0[1-9]|10)|D\d{2}|SECT|TECH|AG)(?:_[A-Z0-9]+)*$/.test(n));
+  S.groupLabel = S.departmentWorkbook ? 'Unité' : 'Feuille';
+  S.sheet = S.departmentWorkbook ? names[0] : (names.find((n) => norm(n) === 'DONNEES') || names[0] || '');
+  $('#x-sheet-label').textContent = S.departmentWorkbook ? S.groupLabel : 'Feuille';
+  $('#x-sheet').innerHTML = names.map((n) => `<option value="${esc(n)}" ${n === S.sheet ? 'selected' : ''}>${S.departmentWorkbook ? S.groupLabel + ' ' : ''}${esc(n)}</option>`).join('');
   $('#x-name').textContent = file.name;
   intake.hidden = true; $('#x-loaded').hidden = false;
   recompute(true);
@@ -144,7 +147,8 @@ function recompute(resetSelection) {
   if (!S.wb) return;
   S.data = readSheet(S.wb, S.sheet);
   S.headers = S.data.headers;
-  const cols = resolveColumns(S.headers, S.profile?.mapping);
+  // Les classeurs départementaux ont des en-têtes normalisés intégrés : ils priment sur les mappings du bailleur.
+  const cols = resolveColumns(S.headers, S.departmentWorkbook ? {} : S.profile?.mapping);
   S.cols = cols;
   S.rows = buildRows(S.data, cols, S.profile?.horaires || DEFAULT_HORAIRES);
   if (resetSelection) { S.selected = new Set(S.rows.filter(printable).map((r) => r.id)); S.active = null; }

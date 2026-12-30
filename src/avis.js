@@ -14,13 +14,14 @@ const xml = (s) => parser.parseFromString(s, 'application/xml');
 /* ---------- Remplissage des signets Word ---------- */
 function fillBookmarks(doc, values) {
   const active = new Map();
+  const completed = new Set();
   const walker = doc.createTreeWalker(doc.documentElement, NodeFilter.SHOW_ELEMENT);
   for (let el = walker.currentNode; el; el = walker.nextNode()) {
     if (el.namespaceURI !== W) continue;
     const ln = el.localName;
     if (ln === 'bookmarkStart') {
       const key = (el.getAttributeNS(W, 'name') || '').toLowerCase();
-      if (key in values) active.set(el.getAttributeNS(W, 'id'), { value: values[key], done: false });
+      if (key in values) active.set(el.getAttributeNS(W, 'id'), { key, value: values[key], done: false });
     } else if (ln === 'bookmarkEnd') {
       const id = el.getAttributeNS(W, 'id');
       const b = active.get(id);
@@ -37,6 +38,7 @@ function fillBookmarks(doc, values) {
           run.appendChild(t);
           el.parentNode.insertBefore(run, el);
         }
+        completed.add(b.key);
         active.delete(id);
       }
     } else if (ln === 't' && active.size) {
@@ -48,6 +50,7 @@ function fillBookmarks(doc, values) {
       }
     }
   }
+  return completed;
 }
 
 /* ---------- Zones de texte Word ----------
@@ -337,12 +340,18 @@ function fixSymbolBullets(host) {
 /** Les styles d'un modèle sont identiques pour tous les avis : on ne les garde qu'une fois (styleHost). */
 /** Fichier Word complet (comme la macro du V5) : signets remplis, logos en place, zones de texte intactes. */
 export async function filledDocx(preparedBytes, row) {
+  if (!row?.dateLong) throw new Error('Date d’intervention absente de la ligne Excel importée.');
   const zip = await JSZip.loadAsync(preparedBytes);
   const values = valuesFor(row);
+  const completed = new Set();
   for (const part of Object.keys(zip.files).filter((n) => /^word\/(document|header\d*|footer\d*)\.xml$/.test(n))) {
     const doc = xml(await zip.file(part).async('string'));
-    fillBookmarks(doc, values);
+    for (const key of fillBookmarks(doc, values)) completed.add(key);
     zip.file(part, ser.serializeToString(doc));
+  }
+  // Ne jamais laisser une ancienne date inscrite dans le modèle Word être exportée.
+  if (!completed.has('zndateintervention')) {
+    throw new Error('Le modèle Word ne contient pas le signet de date « zndateintervention ». Vérifie le modèle : aucun avis ne sera généré avec une ancienne date.');
   }
   return zip.generateAsync({ type: 'uint8array' });
 }

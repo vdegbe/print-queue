@@ -1,7 +1,9 @@
 import * as XLSX from 'xlsx';
+import JSZip from 'jszip';
+import { analyzeWorkbook } from './excel-intelligence.js';
 
 const $ = (selector) => document.querySelector(selector);
-const state = { rows: [], sourceName: '', sourceSheet: '' };
+const state = { rows: [], sourceName: '', sourceSheets: [], sourceType: '', groups: null, groupType: '' };
 
 const norm = (value) => String(value ?? '')
   .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
@@ -9,76 +11,27 @@ const norm = (value) => String(value ?? '')
 
 const hasValue = (value) => value !== null && value !== undefined && String(value).trim() !== '';
 
-function locateHeaders(sheet) {
-  const range = XLSX.utils.decode_range(sheet['!ref'] || 'A1:A1');
-  const required = ['DATE', 'HORAIRE', 'PROGRAMME', 'RESIDENCE', 'ADRESSES IMMEUBLES', 'COMMUNES'];
-  const lastRow = Math.min(range.e.r, range.s.r + 40);
-  for (let r = range.s.r; r <= lastRow; r += 1) {
-    const found = {};
-    for (let c = range.s.c; c <= range.e.c; c += 1) {
-      const cell = sheet[XLSX.utils.encode_cell({ r, c })];
-      const label = norm(cell?.w ?? cell?.v);
-      if (label) found[label] = c;
-    }
-    const indexes = {};
-    for (const label of required) {
-      const key = Object.keys(found).find((candidate) => candidate === label);
-      if (key !== undefined) indexes[label] = found[key];
-    }
-    if (required.every((label) => Number.isInteger(indexes[label]))) return { headerRow: r, indexes };
-  }
-  throw new Error('Je ne trouve pas les colonnes attendues dans la feuille. Il faut au minimum DATE, HORAIRE, PROGRAMME, RESIDENCE, ADRESSES IMMEUBLES et COMMUNES.');
-}
-
-function transformSheet(sheet) {
-  if (!sheet['!ref']) throw new Error('La feuille SEMISE est vide.');
-  const { headerRow, indexes } = locateHeaders(sheet);
-  const fields = ['DATE', 'HORAIRE', 'PROGRAMME', 'RESIDENCE', 'COMMUNES'];
-  const current = Object.fromEntries(fields.map((field) => [field, null]));
-  const rows = [];
-  const range = XLSX.utils.decode_range(sheet['!ref']);
-
-  for (let r = headerRow + 1; r <= range.e.r; r += 1) {
-    for (const field of fields) {
-      const cell = sheet[XLSX.utils.encode_cell({ r, c: indexes[field] })];
-      const value = cell?.v;
-      if (hasValue(value)) current[field] = value;
-    }
-    const addressCell = sheet[XLSX.utils.encode_cell({ r, c: indexes['ADRESSES IMMEUBLES'] })];
-    const address = addressCell?.w ?? addressCell?.v;
-    if (!hasValue(address)) continue;
-
-    if (!current.DATE || !current.HORAIRE || !hasValue(current.PROGRAMME) ||
-        !hasValue(current.RESIDENCE) || !hasValue(current.COMMUNES)) {
-      throw new Error('Informations manquantes à la ligne ' + (r + 1) + ' : date, horaire, programme, résidence ou commune.');
-    }
-
-    rows.push({
-      date: current.DATE,
-      horaire: String(current.HORAIRE).trim(),
-      programme: current.PROGRAMME,
-      residence: String(current.RESIDENCE).trim(),
-      commune: String(current.COMMUNES).trim(),
-      desinsectisation: '',
-      passage: '',
-      adresse: String(address).trim(),
-      columnJ: 1
-    });
-  }
-
-  if (!rows.length) throw new Error('Aucune adresse d’immeuble n’a été trouvée sous les en-têtes.');
-  return rows;
+function detectAndTransform(workbook, fileName = '') {
+  return analyzeWorkbook(workbook, fileName);
 }
 
 function excelDateLabel(value) {
   let date = value;
   if (typeof value === 'number') {
-    const parsed = XLSX.SSF.parse_date_code(value);
-    if (!parsed) return String(value);
-    date = new Date(Date.UTC(parsed.y, parsed.m - 1, parsed.d));
+    if (typeof XLSX.SSF?.parse_date_code === 'function') {
+      const parsed = XLSX.SSF.parse_date_code(value);
+      if (!parsed) return String(value);
+      date = new Date(Date.UTC(parsed.y, parsed.m - 1, parsed.d));
+    } else {
+      date = new Date(Date.UTC(1899, 11, 30) + Math.floor(value) * 86400000);
+    }
   }
   if (!(date instanceof Date) || Number.isNaN(date.getTime())) return String(value ?? '');
-  return new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' }).format(date);
+  // XLSX peut fournir une Date à minuit local, stockée en UTC la veille.
+  // Utiliser les composantes locales évite d'afficher J-1 dans l'aperçu.
+  const day = String(date.getDate()).padStart(2, '0');
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  return `${day}/${month}/${date.getFullYear()}`;
 }
 
 function showPreview(rows) {
@@ -94,6 +47,21 @@ function showPreview(rows) {
     <td>${escapeHtml(row.adresse)}</td><td>1</td>
   </tr>`).join('');
   $('#result').hidden = false;
+  const summary = $('#department-summary');
+  if (state.groups) {
+    const noun = 'Groupe';
+    summary.hidden = false;
+    summary.textContent = Object.entries(state.groups).sort(([a], [b]) => a.localeCompare(b)).map(([group, info]) => info.label + ' : ' + info.rows.length.toLocaleString('fr-FR') + ' adresses').join(' · ');
+    $('#download').hidden = true;
+    $('#emmaus-downloads').hidden = false;
+    $('#download-departments').textContent = '↓ Télécharger les fichiers Excel par ' + 'groupe' + ' (.zip)';
+    $('#download-master').textContent = '↓ Télécharger le classeur complet pour créer les avis';
+    $('#emmaus-downloads .footnote').textContent = 'Le classeur complet conserve un onglet par agence, département, secteur ou technicien détecté. Importe-le une seule fois dans Avis de passage, puis sélectionne le groupe à traiter.';
+  } else {
+    summary.hidden = true;
+    $('#download').hidden = false;
+    $('#emmaus-downloads').hidden = true;
+  }
 }
 
 function escapeHtml(value) {
@@ -102,46 +70,100 @@ function escapeHtml(value) {
   })[char]);
 }
 
-function downloadWorkbook() {
-  const aoa = [[], [], []];
-  for (const row of state.rows) {
-    // Même disposition que Feuil2 : les données commencent en colonne B, ligne 4.
-    aoa.push(['', row.date, row.horaire, row.programme, row.residence, row.commune, '', '', row.adresse, 1]);
-  }
+const OUTPUT_HEADERS = ['Date intervention', 'Créneau Intervention', 'Code programme', 'Résidence - Adresse 1', 'Code postal - communes', 'Type intervention', 'Num Passage', 'Adresse Intervention', 'Nb Impressions'];
+
+function makeOutputSheet(rows) {
+  const aoa = [OUTPUT_HEADERS, ...rows.map((row) => [row.date, row.horaire, row.programme, row.residence, row.commune, '', '', row.adresse, 1])];
   const output = XLSX.utils.aoa_to_sheet(aoa);
+  // Format directement compatible avec l'onglet Données du macro BHP : A:I,
+  // en-têtes en ligne 1 et interventions dès la ligne 2.
   output['!cols'] = [
-    { wch: 3 }, { wch: 25 }, { wch: 13 }, { wch: 12 }, { wch: 30 },
-    { wch: 34 }, { wch: 22 }, { wch: 17 }, { wch: 42 }, { wch: 11 }
+    { wch: 34 }, { wch: 19 }, { wch: 18 }, { wch: 40 }, { wch: 40 },
+    { wch: 25 }, { wch: 19 }, { wch: 50 }, { wch: 16 }
   ];
-  output['!rows'] = [{ hpt: 6 }, { hpt: 6 }, { hpt: 6 }];
-  for (let r = 4; r <= state.rows.length + 3; r += 1) {
-    const dateCell = output['B' + r];
-    if (dateCell) dateCell.z = '[$-40C]dddd dd mmmm yyyy';
-  }
+  output['!rows'] = [{ hpt: 24 }, ...rows.map(() => ({ hpt: 24 }))];
+  for (let r = 2; r <= rows.length + 1; r += 1) { if (output['A' + r]) output['A' + r].z = '[$-40C]dddd dd mmmm yyyy'; }
+  return output;
+}
+
+function makeWorkbook(rows, sheetName = 'Feuil2') {
   const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, output, 'Feuil2');
+  XLSX.utils.book_append_sheet(workbook, makeOutputSheet(rows), sheetName);
+  return workbook;
+}
+
+function saveBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+function downloadWorkbook() {
   const base = state.sourceName.replace(/\.(xlsx|xlsm|xls)$/i, '');
-  XLSX.writeFile(workbook, base + '_transforme.xlsx', { compression: true });
-  $('#success').textContent = 'Téléchargement lancé : ' + base + '_transforme.xlsx';
+  XLSX.writeFile(makeWorkbook(state.rows), base + '_transforme.xlsx', { compression: true });
+  $('#success').textContent = 'Téléchargement du fichier Excel transformé lancé.';
+  $('#success').hidden = false;
+}
+
+async function downloadGroupedFiles() {
+  const zip = new JSZip();
+  const bailleur = 'Print_Queue';
+  for (const [group, info] of Object.entries(state.groups || {}).sort(([a], [b]) => a.localeCompare(b))) {
+    const bytes = XLSX.write(makeWorkbook(info.rows), { type: 'array', bookType: 'xlsx', compression: true });
+    zip.file(bailleur + '_' + group + '.xlsx', bytes);
+  }
+  const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } });
+  const base = state.sourceName.replace(/\.(xlsx|xlsm|xls)$/i, '').replace(/[^a-z0-9_-]+/gi, '_');
+  saveBlob(blob, base + '_fichiers_par_groupe.zip');
+  $('#success').textContent = 'Archive téléchargée : un fichier Excel au format standard par groupe détecté.';
+  $('#success').hidden = false;
+}
+
+function downloadGroupedMaster() {
+  const workbook = XLSX.utils.book_new();
+  for (const [group, info] of Object.entries(state.groups || {}).sort(([a], [b]) => a.localeCompare(b))) {
+    XLSX.utils.book_append_sheet(workbook, makeOutputSheet(info.rows), group);
+  }
+  const base = state.sourceName.replace(/\.(xlsx|xlsm|xls)$/i, '').replace(/[^a-z0-9_-]+/gi, '_');
+  XLSX.writeFile(workbook, base + '_toutes_unites_pour_avis.xlsx', { compression: true });
+  $('#success').textContent = 'Classeur complet téléchargé : importe-le une seule fois dans Avis de passage, puis choisis le groupe à traiter.';
   $('#success').hidden = false;
 }
 
 async function loadFile(file) {
   $('#error').hidden = true;
   $('#result').hidden = true;
+  $('#success').hidden = true;
+  // Un nouvel import repart toujours de zéro : pas de lignes ni de groupes
+  // résiduels provenant du classeur précédent, même si le nouveau fichier échoue.
+  state.rows = [];
+  state.sourceName = '';
+  state.sourceSheets = [];
+  state.sourceType = '';
+  state.groups = null;
+  state.groupType = '';
   if (!file) return;
   try {
     const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true, cellText: true });
-    const sheetName = workbook.SheetNames.find((name) => norm(name) === 'SEMISE')
-      || workbook.SheetNames.find((name) => {
-        try { locateHeaders(workbook.Sheets[name]); return true; } catch { return false; }
-      });
-    if (!sheetName) throw new Error('Aucune feuille SEMISE (ou feuille avec les colonnes attendues) n’a été trouvée.');
-    state.rows = transformSheet(workbook.Sheets[sheetName]);
+    const result = detectAndTransform(workbook, file.name);
+    state.rows = result.rows;
     state.sourceName = file.name;
-    state.sourceSheet = sheetName;
-    $('#file-name').textContent = file.name + ' · feuille « ' + sheetName + ' »';
+    state.sourceSheets = result.sheets;
+    state.sourceType = result.type;
+    state.groups = result.groups || null;
+    state.groupType = result.groupType || '';
+    const label = 'Reconnaissance universelle · ' + result.confidence + '% de confiance';
+    $('#file-name').textContent = file.name + ' · ' + label + ' · ' + result.sheets.length + ' feuille(s)';
     $('#file-line').hidden = false;
+    const ignoredNames = result.ignored.slice(0, 6).map((item) => item.sheet + ' : ' + item.reason).join(' · ');
+    const warningDetails = result.warnings.slice(0, 5).map((item) => item.sheet + (item.row ? ' ligne ' + item.row : '') + ' : ' + item.message).join(' · ');
+    $('#source-details').textContent = 'Feuilles utilisées : ' + result.sheets.join(', ') +
+      ' · ' + result.ignored.length + ' feuille(s) écartée(s)' +
+      (ignoredNames ? ' (' + ignoredNames + (result.ignored.length > 6 ? ' …' : '') + ')' : '') +
+      ' · ' + result.duplicateRows.length + ' doublon(s) conservé(s) et signalé(s)' +
+      ' · ' + result.warnings.length + ' anomalie(s)' +
+      (warningDetails ? ' (' + warningDetails + (result.warnings.length > 5 ? ' …' : '') + ')' : '') + '.';
     showPreview(state.rows);
   } catch (error) {
     state.rows = [];
@@ -152,9 +174,15 @@ async function loadFile(file) {
 
 $('#file-input').addEventListener('change', (event) => loadFile(event.target.files?.[0]));
 $('#download').addEventListener('click', downloadWorkbook);
+$('#download-departments').addEventListener('click', downloadGroupedFiles);
+$('#download-master').addEventListener('click', downloadGroupedMaster);
 $('#reset').addEventListener('click', () => {
   state.rows = [];
   state.sourceName = '';
+  state.sourceSheets = [];
+  state.sourceType = '';
+  state.groups = null;
+  state.groupType = '';
   $('#file-input').value = '';
   $('#file-line').hidden = true;
   $('#result').hidden = true;
