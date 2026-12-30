@@ -200,7 +200,7 @@ function splitAddressByHousing(address, maxPerLine = 4) {
   // capturer le numéro de voirie comme un logement supplémentaire.
   // Si le suffixe commence par un type de voie, restitue ce numéro à l'adresse.
   const streetType = /^(?:AV(?:ENUE)?|RUE|BD|BOULEVARD|CHEMIN|IMPASSE|ALLEE|PLACE|ROUTE|SQUARE|QUAI|PASSAGE|SENTE|VOIE|RESIDENCE|RÉSIDENCE)\\b/i;
-  if (units.length > maxPerLine && /^\\d+$/.test(units[units.length - 1]) && streetType.test(street)) {
+  if (/^B[ÂA]T(?:IMENT)?\\b/i.test(units[0]) && units.length > maxPerLine && /^\\d+$/.test(units[units.length - 1]) && streetType.test(street)) {
     street = units.pop() + ' ' + street;
   }
 
