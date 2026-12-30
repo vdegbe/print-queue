@@ -186,16 +186,136 @@ function isLikelyPlanningSheet(name, header, workbook, sheet) {
 }
 function splitAddressByHousing(address, maxPerLine = 4) {
   const text = String(address ?? '').trim();
-  // Détecte une liste initiale de numéros de logements, séparés par des virgules
-  // ou des tirets, suivie de l'adresse de la rue.
-  const match = text.match(/^\s*(\d+(?:\s*[,;-]\s*\d+){4,})\s+(.+?)\s*$/);
+  // Accepte les identifiants numériques (12), alphanumériques (1A)
+  // et les bâtiments (BAT 1, BÂTIMENT 2), y compris dans une liste mixte.
+  // La liste doit être au début de l'adresse et contenir au moins 5 logements.
+  const unit = '(?:B[ÂA]T(?:IMENT)?\\s*\\d+[A-Z]?|\\d+[A-Z]?)';
+  const match = text.match(new RegExp('^\\\\s*(' + unit + '(?:\\\\s*[,;-]\\\\s*' + unit + '){4,})\\\\s+(.+?)\\\\s*
+
+export function analyzeWorkbook(workbook, fileName = '') {
+  const normalizedFile = normalize(fileName);
+  if (/TABLEAU DES REPLANIFICATIONS|TABLEAU RESIDENCES A PLANIFIER/.test(normalizedFile)) {
+    throw new Error('Ce classeur est un tableau de replanification ou de résidences à planifier, pas un planning d’interventions directement transformable.');
+  }
+  const accepted = [];
+  const ignored = [];
+  // Lorsqu'un bailleur est explicitement présent dans le nom du fichier importé,
+  // il est prioritaire sur les noms d'onglets : aucun onglet ne peut injecter
+  // un autre bailleur dans les groupes de cette importation.
+  const sourceBailleur = inferGroup(fileName, '').bailleur;
+  for (const sheetName of workbook.SheetNames) {
+    const sheet = workbook.Sheets[sheetName];
+    const header = recognizeHeader(sheet);
+    if (!isLikelyPlanningSheet(sheetName, header, workbook, sheet)) {
+      ignored.push({ sheet: sheetName, reason: 'Structure de planning non reconnue ou aucune adresse détectée.' });
+      continue;
+    }
+    const detectedGroup = inferGroup(fileName, sheetName);
+    const group = sourceBailleur ? { ...detectedGroup, bailleur: sourceBailleur } : detectedGroup;
+    accepted.push({ sheetName, sheet, header, group });
+  }
+  if (!accepted.length) {
+    throw new Error('Aucune feuille de planning reconnue. Vérifie que le classeur contient les dates, programmes et adresses des interventions.');
+  }
+
+  // Un classeur peut contenir plusieurs campagnes historiques dans des onglets
+  // conservés d'une année à l'autre. On ne transforme que les onglets datés de
+  // l'année de planning la plus récente ; les onglets d'archives sont écartés.
+  const datedSheets = accepted.map((item) => ({ ...item, latestYear: latestPlanningYear(item.sheet, item.header) }));
+  const currentYear = datedSheets.reduce((max, item) => item.latestYear === null ? max : Math.max(max ?? item.latestYear, item.latestYear), null);
+  if (currentYear !== null) {
+    for (const item of datedSheets) {
+      if (item.latestYear !== currentYear) {
+        ignored.push({ sheet: item.sheetName, reason: item.latestYear === null
+          ? 'Feuille sans dates d’intervention exploitables, écartée du planning courant.'
+          : 'Planning historique écarté : année ' + item.latestYear + ' ; année la plus récente du classeur : ' + currentYear + '.' });
+      }
+    }
+    for (let i = accepted.length - 1; i >= 0; i -= 1) {
+      const year = datedSheets[i].latestYear;
+      if (year !== currentYear) accepted.splice(i, 1);
+    }
+  }
+
+  const rows = [];
+  const groups = {};
+  const usedSheets = [];
+  const seen = new Set();
+  const duplicateRows = [];
+  const warnings = [];
+  for (const item of accepted) {
+    const { sheet, header, sheetName, group } = item;
+    const range = XLSX.utils.decode_range(sheet['!ref']);
+    const current = { date: '', horaire: '', programme: '', residence: '', commune: '' };
+    let sheetRows = 0;
+    for (let r = header.headerRow + 1; r <= range.e.r; r += 1) {
+      for (const field of Object.keys(current)) {
+        const value = readValue(sheet, r, header.mapping[field]);
+        if (value) current[field] = value;
+      }
+      const address = readValue(sheet, r, header.mapping.adresse);
+      if (!address) continue;
+      const parsedDate = toExcelDate(current.date);
+      const rowGroup = groupForRow(group, sheet, r, header);
+      const row = {
+        date: parsedDate,
+        horaire: String(current.horaire ?? '').trim(),
+        programme: String(current.programme ?? '').trim(),
+        residence: String(current.residence ?? '').trim(),
+        commune: String(current.commune ?? '').trim(),
+        desinsectisation: '',
+        passage: '',
+        adresse: address,
+        columnJ: 1,
+        sourceSheet: sheetName,
+        sourceRow: r + 1,
+        groupKey: rowGroup.key,
+        groupLabel: rowGroup.label,
+        agency: rowGroup.agency,
+        department: rowGroup.department,
+        sector: rowGroup.sector,
+        technician: rowGroup.technician
+      };
+      const missing = ['date', 'programme', 'adresse'].filter((field) => !row[field]);
+      if (missing.length) {
+        warnings.push({ sheet: sheetName, row: r + 1, message: 'Champs essentiels manquants : ' + missing.join(', ') + '. Ligne conservée dans le fichier standardisé.' });
+      }
+      const signature = [row.date, row.horaire, row.programme, row.adresse, row.commune].map(normalize).join('|');
+      if (seen.has(signature)) duplicateRows.push({ sheet: sheetName, row: r + 1, address });
+      else seen.add(signature);
+      const splitRows = splitAddressByHousing(row.adresse).map((adresse) => ({ ...row, adresse }));
+      for (const splitRow of splitRows) {
+        rows.push(splitRow);
+        groups[rowGroup.key] ||= { label: rowGroup.label, rows: [] };
+        groups[rowGroup.key].rows.push(splitRow);
+        sheetRows += 1;
+      }
+    }
+    if (sheetRows) usedSheets.push(sheetName);
+    else ignored.push({ sheet: sheetName, reason: 'Aucune adresse d’intervention détectée après analyse.' });
+  }
+  if (!rows.length) throw new Error('Aucune intervention exploitable n’a été trouvée dans le classeur.');
+  const averageConfidence = accepted.reduce((sum, item) => sum + item.header.confidence, 0) / accepted.length;
+  return {
+    rows,
+    groups,
+    sheets: usedSheets,
+    ignored,
+    duplicateRows,
+    warnings,
+    confidence: Math.round(averageConfidence * 100),
+    type: 'UNIVERSEL',
+    groupType: 'UNITE'
+  };
+}
+,'i'));
   if (!match) return [text];
-  const numbers = match[1].split(/\s*[,;-]\s*/).filter(Boolean);
+  const units = match[1].split(/\\s*[,;-]\\s*/).filter(Boolean);
   const street = match[2].trim();
-  if (numbers.length <= maxPerLine || !street) return [text];
+  if (units.length <= maxPerLine || !street) return [text];
   const chunks = [];
-  for (let i = 0; i < numbers.length; i += maxPerLine) {
-    chunks.push(numbers.slice(i, i + maxPerLine).join('-') + ' ' + street);
+  for (let i = 0; i < units.length; i += maxPerLine) {
+    chunks.push(units.slice(i, i + maxPerLine).join('-') + ' ' + street);
   }
   return chunks;
 }
