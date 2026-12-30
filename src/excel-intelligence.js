@@ -173,6 +173,10 @@ export function analyzeWorkbook(workbook, fileName = '') {
   }
   const accepted = [];
   const ignored = [];
+  // Lorsqu'un bailleur est explicitement présent dans le nom du fichier importé,
+  // il est prioritaire sur les noms d'onglets : aucun onglet ne peut injecter
+  // un autre bailleur dans les groupes de cette importation.
+  const sourceBailleur = inferGroup(fileName, '').bailleur;
   for (const sheetName of workbook.SheetNames) {
     const sheet = workbook.Sheets[sheetName];
     const header = recognizeHeader(sheet);
@@ -180,7 +184,9 @@ export function analyzeWorkbook(workbook, fileName = '') {
       ignored.push({ sheet: sheetName, reason: 'Structure de planning non reconnue ou aucune adresse détectée.' });
       continue;
     }
-    accepted.push({ sheetName, sheet, header, group: inferGroup(fileName, sheetName) });
+    const detectedGroup = inferGroup(fileName, sheetName);
+    const group = sourceBailleur ? { ...detectedGroup, bailleur: sourceBailleur } : detectedGroup;
+    accepted.push({ sheetName, sheet, header, group });
   }
   if (!accepted.length) {
     throw new Error('Aucune feuille de planning reconnue. Vérifie que le classeur contient les dates, programmes et adresses des interventions.');
