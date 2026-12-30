@@ -190,7 +190,18 @@ function splitAddressByHousing(address, maxPerLine = 4) {
   // et les bâtiments (BAT 1, BÂTIMENT 2), y compris dans une liste mixte.
   // La liste doit être au début de l'adresse et contenir au moins 5 logements.
   const unit = '(?:B[ÂA]T(?:IMENT)?\\s*\\d+[A-Z]?|\\d+[A-Z]?)';
-  const match = text.match(new RegExp('^\\\\s*(' + unit + '(?:\\\\s*[,;-]\\\\s*' + unit + '){4,})\\\\s+(.+?)\\\\s*
+  const pattern = new RegExp('^\\s*(' + unit + '(?:\\s*[,;-]\\s*' + unit + '){4,})\\s+(.+?)\\s*$', 'i');
+  const match = text.match(pattern);
+  if (!match) return [text];
+  const units = match[1].split(/\\s*[,;-]\\s*/).filter(Boolean);
+  const street = match[2].trim();
+  if (units.length <= maxPerLine || !street) return [text];
+  const chunks = [];
+  for (let i = 0; i < units.length; i += maxPerLine) {
+    chunks.push(units.slice(i, i + maxPerLine).join('-') + ' ' + street);
+  }
+  return chunks;
+}
 
 export function analyzeWorkbook(workbook, fileName = '') {
   const normalizedFile = normalize(fileName);
