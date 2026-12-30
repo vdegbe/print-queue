@@ -154,6 +154,24 @@ function groupForRow(base, sheet, rowIndex, header) {
   const displayLabel = (agency || department || sector) ? label : [base.bailleur, technician].filter(Boolean).join(' · ') || 'Général';
   return { key, label: displayLabel, agency, department, sector, technician, bailleur: base.bailleur };
 }
+
+function latestPlanningYear(sheet, header) {
+  if (!Number.isInteger(header?.mapping?.date)) return null;
+  const range = XLSX.utils.decode_range(sheet['!ref']);
+  let currentDate = '';
+  let latestYear = null;
+  for (let r = header.headerRow + 1; r <= range.e.r; r += 1) {
+    const value = readValue(sheet, r, header.mapping.date);
+    if (value !== '' && value !== null && value !== undefined) currentDate = value;
+    const parsed = toExcelDate(currentDate);
+    if (parsed instanceof Date && !Number.isNaN(parsed.getTime())) {
+      const year = parsed.getUTCFullYear();
+      latestYear = latestYear === null ? year : Math.max(latestYear, year);
+    }
+  }
+  return latestYear;
+}
+
 function isLikelyPlanningSheet(name, header, workbook, sheet) {
   if (!header) return false;
   const n = normalize(name);
@@ -190,6 +208,23 @@ export function analyzeWorkbook(workbook, fileName = '') {
   }
   if (!accepted.length) {
     throw new Error('Aucune feuille de planning reconnue. Vérifie que le classeur contient les dates, programmes et adresses des interventions.');
+  }
+
+  // Un classeur peut contenir plusieurs campagnes historiques dans des onglets
+  // conservés d'une année à l'autre. On ne transforme que les onglets datés de
+  // l'année de planning la plus récente ; les onglets d'archives sont écartés.
+  const datedSheets = accepted.map((item) => ({ ...item, latestYear: latestPlanningYear(item.sheet, item.header) }));
+  const currentYear = datedSheets.reduce((max, item) => item.latestYear === null ? max : Math.max(max ?? item.latestYear, item.latestYear), null);
+  if (currentYear !== null) {
+    for (const item of datedSheets) {
+      if (item.latestYear !== null && item.latestYear < currentYear) {
+        ignored.push({ sheet: item.sheetName, reason: 'Planning historique écarté : année ' + item.latestYear + ' ; année la plus récente du classeur : ' + currentYear + '.' });
+      }
+    }
+    for (let i = accepted.length - 1; i >= 0; i -= 1) {
+      const year = datedSheets[i].latestYear;
+      if (year !== null && year < currentYear) accepted.splice(i, 1);
+    }
   }
 
   const rows = [];
