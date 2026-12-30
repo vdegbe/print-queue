@@ -130,6 +130,15 @@ function downloadGroupedMaster() {
 async function loadFile(file) {
   $('#error').hidden = true;
   $('#result').hidden = true;
+  $('#success').hidden = true;
+  // Un nouvel import repart toujours de zéro : pas de lignes ni de groupes
+  // résiduels provenant du classeur précédent, même si le nouveau fichier échoue.
+  state.rows = [];
+  state.sourceName = '';
+  state.sourceSheets = [];
+  state.sourceType = '';
+  state.groups = null;
+  state.groupType = '';
   if (!file) return;
   try {
     const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true, cellText: true });
