@@ -184,6 +184,22 @@ function isLikelyPlanningSheet(name, header, workbook, sheet) {
   }
   return addresses > 0 && (dated > 0 || !Number.isInteger(header.mapping.date));
 }
+function splitAddressByHousing(address, maxPerLine = 4) {
+  const text = String(address ?? '').trim();
+  // Détecte une liste initiale de numéros de logements, séparés par des virgules
+  // ou des tirets, suivie de l'adresse de la rue.
+  const match = text.match(/^\\s*(\\d+(?:\\s*[,;-]\\s*\\d+){4,})\\s+(.+?)\\s*$/);
+  if (!match) return [text];
+  const numbers = match[1].split(/\\s*[,;-]\\s*/).filter(Boolean);
+  const street = match[2].trim();
+  if (numbers.length <= maxPerLine || !street) return [text];
+  const chunks = [];
+  for (let i = 0; i < numbers.length; i += maxPerLine) {
+    chunks.push(numbers.slice(i, i + maxPerLine).join('-') + ' ' + street);
+  }
+  return chunks;
+}
+
 export function analyzeWorkbook(workbook, fileName = '') {
   const normalizedFile = normalize(fileName);
   if (/TABLEAU DES REPLANIFICATIONS|TABLEAU RESIDENCES A PLANIFIER/.test(normalizedFile)) {
@@ -275,10 +291,13 @@ export function analyzeWorkbook(workbook, fileName = '') {
       const signature = [row.date, row.horaire, row.programme, row.adresse, row.commune].map(normalize).join('|');
       if (seen.has(signature)) duplicateRows.push({ sheet: sheetName, row: r + 1, address });
       else seen.add(signature);
-      rows.push(row);
-      groups[rowGroup.key] ||= { label: rowGroup.label, rows: [] };
-      groups[rowGroup.key].rows.push(row);
-      sheetRows += 1;
+      const splitRows = splitAddressByHousing(row.adresse).map((adresse) => ({ ...row, adresse }));
+      for (const splitRow of splitRows) {
+        rows.push(splitRow);
+        groups[rowGroup.key] ||= { label: rowGroup.label, rows: [] };
+        groups[rowGroup.key].rows.push(splitRow);
+        sheetRows += 1;
+      }
     }
     if (sheetRows) usedSheets.push(sheetName);
     else ignored.push({ sheet: sheetName, reason: 'Aucune adresse d’intervention détectée après analyse.' });
