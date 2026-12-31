@@ -43,7 +43,7 @@
 @media(max-width:700px){.vo-shell{padding:22px 14px}.vo-panel{padding:18px}.vo-upload-grid{grid-template-columns:1fr}.vo-action-row{align-items:stretch;flex-direction:column}.vo-run{justify-content:space-between}.vo-rule{gap:8px}}
 @media(prefers-reduced-motion:reduce){.vo-upload,.vo-run{transition:none}}
 
-/* Choix Word / PDF et impression groupée, comme le moteur Avis de passage */
+/* Impression : chaque avis occupe exactement une feuille A4, comme un fichier Word séparé. */
 #format-dialog{border:1px solid var(--vo-line);padding:0;width:min(460px,calc(100% - 24px));max-width:460px;border-radius:8px}
 #format-dialog::backdrop{background:#14203399}
 .vo-format{padding:22px;display:flex;flex-direction:column;gap:12px}
@@ -53,7 +53,16 @@
 .vo-choice b{font-size:15px}.vo-choice span{font-size:12px;color:var(--vo-muted);line-height:1.5}
 .vo-choice:hover,.vo-choice:focus-visible{background:var(--vo-ink);color:#fff}.vo-choice:hover span,.vo-choice:focus-visible span{color:#dce5ef}
 .vo-cancel{align-self:flex-end;border:1px solid var(--vo-line);background:#fff;border-radius:5px;padding:9px 14px;cursor:pointer}
-#measure{position:absolute;left:-100000px;top:0;width:1100px;visibility:hidden}
-#print-root{position:absolute;left:-100000px;top:0;width:1100px}
+#measure{position:absolute;left:-100000px;top:0;width:210mm;visibility:hidden}
+#print-root{position:absolute;left:-100000px;top:0;width:210mm}
 @page{size:A4 portrait;margin:0}
-@media print{html,body{height:auto;background:#fff}body>*:not(#print-root):not(#measure):not(#style-store){display:none!important}#print-root{position:static;width:auto}#print-root>div{break-before:page}#print-root>div:first-child{break-before:auto}#print-root .doc{margin:0;padding:0}#print-root .doc section.docx{margin:0!important;box-shadow:none!important;overflow:hidden}#print-root .doc section.docx+section.docx{break-before:page}}
+@media print{
+ html,body{margin:0!important;padding:0!important;width:210mm!important;height:auto!important;background:#fff!important}
+ body>*:not(#print-root):not(#measure):not(#style-store){display:none!important}
+ #print-root{position:static!important;left:auto!important;top:auto!important;width:210mm!important;margin:0!important;padding:0!important}
+ #print-root>.vo-print-page{display:block!important;width:210mm!important;height:297mm!important;min-height:297mm!important;max-height:297mm!important;margin:0!important;padding:0!important;overflow:hidden!important;break-after:page!important;page-break-after:always!important;break-inside:avoid!important;page-break-inside:avoid!important}
+ #print-root>.vo-print-page:last-child{break-after:auto!important;page-break-after:auto!important}
+ #print-root .doc{display:block!important;width:210mm!important;height:297mm!important;margin:0!important;padding:0!important;overflow:hidden!important;break-inside:avoid!important;page-break-inside:avoid!important}
+ #print-root .doc section.docx{width:210mm!important;height:297mm!important;min-height:297mm!important;max-height:297mm!important;margin:0!important;padding:0!important;box-shadow:none!important;overflow:hidden!important;break-inside:avoid!important;page-break-inside:avoid!important}
+ #print-root .doc section.docx+section.docx{display:none!important}
+}
