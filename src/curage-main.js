@@ -8,6 +8,26 @@ $('#excel').onchange=e=>{excelFile=e.target.files[0]||null;$('#excel-name').text
 $('#template').onchange=e=>{templateFile=e.target.files[0]||null;$('#template-name').textContent=templateFile?templateFile.name:'Sélectionner un fichier .docx';update()};
 $('#logo-entity').onchange=e=>{logoEntity=e.target.files[0]||null;$('#logo-entity-name').textContent=logoEntity?logoEntity.name:'Sélectionner le logo Entité';update()};
 $('#logo-client').onchange=e=>{logoClient=e.target.files[0]||null;$('#logo-client-name').textContent=logoClient?logoClient.name:'Sélectionner le logo Client';update()};
+const uploadTargets=[
+  {id:'excel',label:'#excel-name',fallback:'Sélectionner un fichier .xlsx',set:f=>excelFile=f},
+  {id:'template',label:'#template-name',fallback:'Sélectionner un fichier .docx',set:f=>templateFile=f},
+  {id:'logo-entity',label:'#logo-entity-name',fallback:'Sélectionner le logo Entité',set:f=>logoEntity=f},
+  {id:'logo-client',label:'#logo-client-name',fallback:'Sélectionner le logo Client',set:f=>logoClient=f},
+];
+for(const target of uploadTargets){
+  const input=$('#'+target.id),zone=input.closest('.vo-upload'),name=$(target.label);
+  const accept=input.accept.split(',').map(x=>x.trim().toLowerCase()).filter(Boolean);
+  const valid=file=>accept.some(rule=>rule.startsWith('.')?file.name.toLowerCase().endsWith(rule):rule.endsWith('/*')?file.type.startsWith(rule.slice(0,-1)):file.type===rule);
+  zone.addEventListener('dragover',e=>{e.preventDefault();zone.classList.add('is-dragover')});
+  zone.addEventListener('dragleave',e=>{if(!zone.contains(e.relatedTarget))zone.classList.remove('is-dragover')});
+  zone.addEventListener('drop',e=>{
+    e.preventDefault();zone.classList.remove('is-dragover');
+    const file=[...(e.dataTransfer?.files||[])][0];
+    if(!file)return;
+    if(!valid(file)){name.textContent='Format non accepté : '+file.name;return}
+    target.set(file);name.textContent=file.name;update();
+  });
+}
 const safe=s=>String(s||'').replace(/[\\/:*?"<>|]+/g,' ').replace(/\s+/g,' ').trim();
 const tick=()=>new Promise(resolve=>setTimeout(resolve,0));
 const stamp=()=>{const d=new Date();return String(d.getDate()).padStart(2,'0')+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+d.getFullYear()+' '+String(d.getHours()).padStart(2,'0')+'-'+String(d.getMinutes()).padStart(2,'0')};
