@@ -214,9 +214,12 @@ function drawTextBoxes(wrap, boxes) {
     const borderTop = parseFloat(getComputedStyle(para).borderTopWidth) || 0;
     const div = document.createElement('div');
     div.className = 'tbox';
-    const pos = b.align === 'right' ? 'right:0' : b.align === 'center' ? `left:calc(50% - ${b.w / 2}px)` : `left:${b.left}px`;
-    div.style.cssText = `position:absolute;${pos};top:${b.top - borderTop}px;width:${b.w}px;min-height:${b.h}px;box-sizing:border-box;`
-      + `padding:${b.padT}px ${b.padR}px ${b.padB}px ${b.padL}px;line-height:normal;text-indent:0;`;
+    // Pour le titre centré, prendre toute la largeur du paragraphe-cadre :
+    // le centrage Word est relatif au cadre, pas à la largeur de la zone flottante.
+    const pos = b.align === 'right' ? 'right:0' : b.align === 'center' ? 'left:0;right:0;width:auto' : `left:${b.left}px`;
+    div.style.cssText = `position:absolute;${pos};top:${b.top - borderTop}px;`
+      + (b.align === 'center' ? `height:${b.h}px;display:flex;flex-direction:column;justify-content:center;` : `width:${b.w}px;min-height:${b.h}px;`)
+      + `box-sizing:border-box;padding:${b.padT}px ${b.padR}px ${b.padB}px ${b.padL}px;line-height:normal;text-indent:0;`;
     for (const p of b.paras) {
       const line = document.createElement('div');
       line.style.cssText = `text-align:${p.align};${p.pStyle};hyphens:none;overflow-wrap:normal;word-break:keep-all`;
