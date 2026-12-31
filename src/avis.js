@@ -224,11 +224,11 @@ function drawTextBoxes(wrap, boxes) {
         const span = document.createElement('span');
         span.style.cssText = r.style;
         span.style.whiteSpace = 'pre-wrap';
-        // Le titre fixe du modèle V4 doit conserver ses deux lignes prévues :
-        // empêcher le navigateur de couper « CANALISATIONS » en « CA- / NALISATIONS ».
-        const text = r.text.replace(/CURAGE ET NETTOYAGE DES\s+CANALISATIONS D'EAUX USEES/i,
-          "CURAGE ET NETTOYAGE DES\\nCANALISATIONS D'EAUX USEES");
-        span.textContent = text;
+        // Conserver strictement le texte extrait de la zone de texte Word.
+        // Le titre est un paragraphe unique dans le modèle V4 : sa mise en ligne
+        // doit être assurée par les dimensions et styles de la zone, pas par
+        // une réécriture du contenu.
+        span.textContent = r.text;
         line.appendChild(span);
       }
       if (!line.textContent) line.innerHTML = '&nbsp;';
