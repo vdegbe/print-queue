@@ -64,6 +64,5 @@
  #print-root>.vo-print-page{display:block!important;width:auto!important;height:auto!important;min-height:0!important;max-height:none!important;margin:0!important;padding:0!important;overflow:visible!important;break-after:page!important;page-break-after:always!important;break-inside:avoid!important;page-break-inside:avoid!important}
  #print-root>.vo-print-page:last-child{break-after:auto!important;page-break-after:auto!important}
  #print-root .doc{display:block!important;width:auto!important;height:auto!important;margin:0!important;padding:0!important;overflow:visible!important}
- #print-root .doc section.docx{width:auto!important;height:auto!important;min-height:0!important;max-height:none!important;margin:0!important;box-shadow:none!important;overflow:visible!important;break-after:page!important;page-break-after:always!important;break-inside:avoid!important;page-break-inside:avoid!important}
- #print-root .doc section.docx:last-child{break-after:auto!important;page-break-after:auto!important}
+ #print-root .doc section.docx{width:auto!important;height:auto!important;min-height:0!important;max-height:none!important;margin:0!important;box-shadow:none!important;overflow:visible!important;break-after:auto!important;page-break-after:auto!important;break-inside:auto!important;page-break-inside:auto!important}
 }
