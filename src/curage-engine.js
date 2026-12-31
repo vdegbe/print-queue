@@ -64,7 +64,7 @@ export function parseCurageWorkbook(workbook) {
     const t = cTime >= 0 ? mergedValue(ws, r, cTime) : null;
     const town = cTown >= 0 ? mergedValue(ws, r, cTown) : null;
     if (d != null && String(d).trim()) activeDate = dateLabel(d);
-    if (t != null && String(t).trim()) activeTime = cellText({ v: t });
+    if (t != null && String(t).trim()) { const slot = cellText({ v: t }); activeTime = norm(slot) === 'JOURNEE' ? '08 H 30 à 16 H 30' : slot; }
     if (town != null && String(town).trim()) activeTown = cellText({ v: town });
     const codeCell = ws[XLSX.utils.encode_cell({ r, c: cCode })];
     const code = codeCell?.w ?? (rawCode == null ? '' : String(rawCode).padStart(4, '0'));
@@ -93,7 +93,7 @@ export function parseCurageWorkbook(workbook) {
 export function groupCurageAvis(records) {
   const map = new Map();
   for (const row of records) {
-    const key = [row.code, norm(row.residence), norm(row.town)].join('|');
+    const key = [row.code, norm(row.residence), norm(row.town), norm(row.date)].join('|');
     if (!map.has(key)) map.set(key, { ...row, addresses: [], sourceRows: [], dateRanges: [], _addressSet: new Set(), _dateSet: new Set() });
     const group = map.get(key);
     for (const address of row.addresses) if (!group._addressSet.has(norm(address))) { group._addressSet.add(norm(address)); group.addresses.push(address); }
