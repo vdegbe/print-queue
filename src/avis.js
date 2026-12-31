@@ -219,12 +219,16 @@ function drawTextBoxes(wrap, boxes) {
       + `padding:${b.padT}px ${b.padR}px ${b.padB}px ${b.padL}px;line-height:normal;text-indent:0;`;
     for (const p of b.paras) {
       const line = document.createElement('div');
-      line.style.cssText = `text-align:${p.align};${p.pStyle}`;
+      line.style.cssText = `text-align:${p.align};${p.pStyle};hyphens:none;overflow-wrap:normal;word-break:normal`;
       for (const r of p.runs) {
         const span = document.createElement('span');
         span.style.cssText = r.style;
         span.style.whiteSpace = 'pre-wrap';
-        span.textContent = r.text;
+        // Le titre fixe du modèle V4 doit conserver ses deux lignes prévues :
+        // empêcher le navigateur de couper « CANALISATIONS » en « CA- / NALISATIONS ».
+        const text = r.text.replace(/CURAGE ET NETTOYAGE DES\s+CANALISATIONS D'EAUX USEES/i,
+          "CURAGE ET NETTOYAGE DES\\nCANALISATIONS D'EAUX USEES");
+        span.textContent = text;
         line.appendChild(span);
       }
       if (!line.textContent) line.innerHTML = '&nbsp;';
