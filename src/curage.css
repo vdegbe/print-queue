@@ -20,7 +20,7 @@
 .vo-step i{display:none}
 .vo-upload-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .vo-upload{min-height:116px;border:1.5px dashed #b9c5d3;border-radius:6px;background:#fafbfd;padding:18px;display:flex;align-items:center;gap:14px;position:relative;cursor:pointer;transition:.18s}
-.vo-upload:hover{border-color:var(--vo-blue);background:var(--vo-pale)}
+.vo-upload:hover,.vo-upload.is-dragover{border-color:var(--vo-blue);background:var(--vo-pale);box-shadow:0 0 0 3px #087db51a}
 .vo-upload:focus-within{outline:3px solid #087db533;outline-offset:2px}
 .vo-upload input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 .vo-file-icon{width:44px;height:48px;flex:0 0 44px;border-radius:5px;background:#e6f2f8;color:var(--vo-blue);display:grid;place-items:center;font-size:11px;font-weight:700}
@@ -60,8 +60,8 @@
  html,body{margin:0!important;padding:0!important;background:#fff!important}
  body>*:not(#print-root):not(#measure):not(#style-store){display:none!important}
  #print-root{position:static!important;left:auto!important;top:auto!important;width:auto!important;margin:0!important;padding:0!important}
- #print-root>.vo-print-page{display:block!important;width:auto!important;height:auto!important;min-height:0!important;max-height:none!important;margin:0!important;padding:0!important;overflow:visible!important;break-after:page!important;page-break-after:always!important;break-inside:avoid!important;page-break-inside:avoid!important}
- #print-root>.vo-print-page:last-child{break-after:auto!important;page-break-after:auto!important}
+ #print-root>.vo-print-page{display:block!important;width:auto!important;height:auto!important;min-height:0!important;max-height:none!important;margin:0!important;padding:0!important;overflow:visible!important;break-before:page!important;page-break-before:always!important;break-inside:avoid!important;page-break-inside:avoid!important}
+ #print-root>.vo-print-page:first-child{break-before:auto!important;page-break-before:auto!important}
  #print-root .doc{display:block!important;width:auto!important;height:auto!important;margin:0!important;padding:0!important;overflow:visible!important;break-inside:avoid!important;page-break-inside:avoid!important}
  #print-root .doc section.docx{width:auto!important;height:auto!important;min-height:0!important;max-height:none!important;margin:0!important;box-shadow:none!important;overflow:visible!important;break-inside:avoid!important;page-break-inside:avoid!important}
 }
