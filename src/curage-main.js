@@ -1,0 +1,15 @@
+import * as XLSX from 'xlsx';
+import JSZip from 'jszip';
+import { parseCurageWorkbook, groupCurageAvis } from './curage-engine.js';
+import { filledDocx } from './avis.js';
+const $=s=>document.querySelector(s); let excelFile=null,templateFile=null;
+$('#excel').onchange=e=>{excelFile=e.target.files[0]||null;$('#run').disabled=!(excelFile&&templateFile)};
+$('#template').onchange=e=>{templateFile=e.target.files[0]||null;$('#run').disabled=!(excelFile&&templateFile)};
+const safe=s=>String(s||'').replace(/[\\/:*?"<>|]+/g,' ').replace(/\s+/g,' ').trim();
+$('#run').onclick=async()=>{const btn=$('#run'),status=$('#status'),out=$('#results');btn.disabled=true;out.innerHTML='';
+try{status.textContent='Lecture de la feuille MAJ du 25 novembre…';const wb=XLSX.read(await excelFile.arrayBuffer(),{type:'array',cellDates:true});const records=parseCurageWorkbook(wb);const groups=groupCurageAvis(records);if(!groups.length)throw Error('Aucun programme exploitable dans la feuille MAJ.');
+const tpl=new Uint8Array(await templateFile.arrayBuffer()),zip=new JSZip();let n=0;
+for(const g of groups){const row={code:g.code,adresse1:g.residence,cp:g.town,dateLong:g.dateRanges.join(' / '),horaire:g.timeSlot||'08 H 30 à 16 H 30',adresse:g.addresses.join('\n')};const bytes=await filledDocx(tpl,row);zip.file('Avis CURAGE VO/'+safe(g.code)+' - '+safe(g.residence)+'.docx',bytes);n++;}
+const blob=await zip.generateAsync({type:'blob'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='Avis_CURAGE_VO_IRP.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
+out.innerHTML='<p><b>'+n+' avis générés.</b></p>'+groups.map(g=>'<p>'+g.code+' – '+g.residence+' : '+g.addresses.length+' adresse(s) ; '+g.dateRanges.length+' date(s)</p>').join('');status.textContent='Génération terminée. Vérifie les avis Word avant impression.';
+}catch(e){status.textContent='Erreur : '+e.message;console.error(e)}finally{btn.disabled=false}};
