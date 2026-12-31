@@ -1,12 +1,12 @@
 import { defineConfig } from 'vite';
 
-// base relatif : fonctionne sur les domaines racine et les sous-chemins.
-// Les deux pages sont compilées dans le même déploiement, sans fusionner leurs scripts.
+// Les trois pages sont compilées dans le même déploiement,
+// tout en conservant leurs moteurs indépendants.
 export default defineConfig({
   base: './',
   build: {
     rollupOptions: {
-      input: ['index.html', 'semise.html']
+      input: ['index.html', 'semise.html', 'curage.html']
     }
   }
 });
