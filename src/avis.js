@@ -12,6 +12,25 @@ const ser = new XMLSerializer();
 const xml = (s) => parser.parseFromString(s, 'application/xml');
 
 /* ---------- Remplissage des signets Word ---------- */
+function appendBookmarkValue(doc, textNode, value) {
+  const parts = String(value ?? '').split(/\r?\n/);
+  const run = textNode.parentNode;
+  const rPr = run && [...run.children].find((c) => c.localName === 'rPr');
+  textNode.textContent = parts[0] ?? '';
+  textNode.setAttribute('xml:space', 'preserve');
+  let anchor = run;
+  for (const part of parts.slice(1)) {
+    const nextRun = doc.createElementNS(W, 'w:r');
+    if (rPr) nextRun.appendChild(rPr.cloneNode(true));
+    nextRun.appendChild(doc.createElementNS(W, 'w:br'));
+    const t = doc.createElementNS(W, 'w:t');
+    t.setAttribute('xml:space', 'preserve');
+    t.textContent = part;
+    nextRun.appendChild(t);
+    anchor.parentNode.insertBefore(nextRun, anchor.nextSibling);
+    anchor = nextRun;
+  }
+}
 function fillBookmarks(doc, values) {
   const active = new Map();
   const completed = new Set();
@@ -26,16 +45,20 @@ function fillBookmarks(doc, values) {
       const id = el.getAttributeNS(W, 'id');
       const b = active.get(id);
       if (b) {
-        if (!b.done) { // signet vide : on crée l'exécution de texte
+        if (!b.done) {
           const run = doc.createElementNS(W, 'w:r');
           let prev = el.previousElementSibling;
           while (prev && prev.localName !== 'r') prev = prev.previousElementSibling;
           const rPr = prev && [...prev.children].find((c) => c.localName === 'rPr');
           if (rPr) run.appendChild(rPr.cloneNode(true));
-          const t = doc.createElementNS(W, 'w:t');
-          t.setAttribute('xml:space', 'preserve');
-          t.textContent = b.value;
-          run.appendChild(t);
+          const lines = String(b.value ?? '').split(/\r?\n/);
+          lines.forEach((line, index) => {
+            if (index) run.appendChild(doc.createElementNS(W, 'w:br'));
+            const t = doc.createElementNS(W, 'w:t');
+            t.setAttribute('xml:space', 'preserve');
+            t.textContent = line;
+            run.appendChild(t);
+          });
           el.parentNode.insertBefore(run, el);
         }
         completed.add(b.key);
@@ -44,7 +67,7 @@ function fillBookmarks(doc, values) {
     } else if (ln === 't' && active.size) {
       let first = true;
       for (const b of active.values()) {
-        if (!b.done && first) { el.textContent = b.value; el.setAttribute('xml:space', 'preserve'); b.done = true; }
+        if (!b.done && first) { appendBookmarkValue(doc, el, b.value); b.done = true; }
         else if (first) el.textContent = '';
         first = false;
       }
