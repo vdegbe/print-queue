@@ -219,7 +219,7 @@ function drawTextBoxes(wrap, boxes) {
       + `padding:${b.padT}px ${b.padR}px ${b.padB}px ${b.padL}px;line-height:normal;text-indent:0;`;
     for (const p of b.paras) {
       const line = document.createElement('div');
-      line.style.cssText = `text-align:${p.align};${p.pStyle};hyphens:none;overflow-wrap:normal;word-break:normal`;
+      line.style.cssText = `text-align:${p.align};${p.pStyle};hyphens:none;overflow-wrap:normal;word-break:keep-all`;
       for (const r of p.runs) {
         const span = document.createElement('span');
         span.style.cssText = r.style;
@@ -390,7 +390,7 @@ export async function renderAvis(preparedBytes, row, container, styleHost) {
   const measure = document.getElementById('measure'); // zone hors écran : la mise en page doit être calculée
   measure.appendChild(wrap);
   await renderAsync(bytes, wrap, styleHost || document.createElement('div'), {
-    inWrapper: false, breakPages: true, renderHeaders: true, renderFooters: true,
+    inWrapper: false, breakPages: false, renderHeaders: true, renderFooters: true,
     renderFootnotes: true, useBase64URL: true,
   });
   if (styleHost) fixSymbolBullets(styleHost);
