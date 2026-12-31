@@ -213,7 +213,7 @@ function drawTextBoxes(wrap, boxes) {
     // Word mesure le décalage depuis le haut du paragraphe, bordure comprise ; le CSS depuis l'intérieur de la bordure
     const borderTop = parseFloat(getComputedStyle(para).borderTopWidth) || 0;
     const div = document.createElement('div');
-    div.className = 'tbox';
+    div.className = 'tbox' + (b.paras.map(p => p.runs.map(r => r.text).join('')).join(' ').includes("CURAGE ET NETTOYAGE DES") ? ' tbox-title' : '');
     // Pour le titre centré, prendre toute la largeur du paragraphe-cadre :
     // le centrage Word est relatif au cadre, pas à la largeur de la zone flottante.
     const pos = b.align === 'right' ? 'right:0' : b.align === 'center' ? 'left:0;right:0;width:auto' : `left:${b.left}px`;
